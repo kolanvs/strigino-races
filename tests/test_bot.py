@@ -116,9 +116,9 @@ class TestBotHandler(unittest.TestCase):
         self.assertIn("Период опроса", self.reply("/status", chat_id=999))
 
     def test_reader_menu_and_direct_commands(self):
-        for cmd in ("/start", "/help", "/users", "/users_2", "/threshold 33", "27"):
+        for cmd in ("/start", "/help", "/users", "/users_2", "/inactive_users", "/inactive_users_2", "/threshold 33", "27"):
             result = self.reply(cmd, 999)
-            for hidden in ("/users", "/threshold", "число от 2 до 30", "tg://user"):
+            for hidden in ("/users", "/inactive_users", "/threshold", "число от 2 до 30", "tg://user"):
                 self.assertNotIn(hidden, result)
         self.assertEqual(self.monitor.interval_minutes, 5)
         self.assertEqual(self.monitor.threshold, 1)
@@ -141,28 +141,36 @@ class TestBotHandler(unittest.TestCase):
         self.assertEqual(self.monitor.interval_minutes, 5)
 
     def test_user_profiles_and_pagination(self):
-        for user_id in range(1, 17):
-            self.reply("/help", user_id)
+        for user_id in range(1, 33):
+            self.reply("/start" if user_id <= 17 else "/help", user_id)
         update = message("/stop", 1)
         update["message"]["from"].update(username="test_user", first_name="<Тест>")
         self.handler.handle_update(update)
         self.assertIn("/users", self.reply("/start"))
         result = self.reply("/users")
-        self.assertIn('href="https://t.me/test_user">&lt;Тест&gt;', result)
+        self.assertNotIn("test_user", result)
+        inactive = self.reply("/inactive_users")
+        self.assertIn('href="https://t.me/test_user">&lt;Тест&gt;', inactive)
+        self.assertIn("/inactive_users_2", inactive)
+        self.assertIn('href="tg://user?id=32"', self.reply("/inactive_users_2"))
+        self.assertNotIn('href="tg://user?id=2"', inactive)
         self.assertIn('href="tg://user?id=2"', result)
         self.assertIn("/users_2", result)
-        self.assertIn('href="tg://user?id=16"', self.reply("/users_2"))
+        self.assertIn('href="tg://user?id=17"', self.reply("/users_2"))
+        self.reply("/start", 1)
+        self.assertIn("<code>1</code>", self.reply("/users"))
+        self.assertNotIn("<code>1</code>", self.reply("/inactive_users"))
 
     def test_keyboard_visibility(self):
         public = [["✈️ Табло вылетов", "📊 Статус бота"], ["❓ Справка"]]
-        admin_row = ["👥 Пользователи", "🔔 Порог задержки"]
+        admin_row = ["👥 Активные", "🔕 Неактивные"]
         self.assertEqual(self.handler.reply_keyboard(message("/help"))["keyboard"],
-                         [public[0], admin_row, public[1]])
+                         [public[0], admin_row, ["🔔 Порог задержки", "❓ Справка"]])
         self.assertEqual(self.handler.reply_keyboard(message("/help", 999))["keyboard"], public)
         for label in admin_row:
             self.assertEqual(self.reply(label, 999), self.reply("?", 999))
         for label, cmd in zip(public[0] + admin_row + public[1],
-                              ["/flights", "/status", "/users", "/threshold", "/help"]):
+                              ["/flights", "/status", "/users", "/inactive_users", "/help"]):
             self.assertEqual(self.reply(label), self.reply(cmd))
         group = message("/start")
         group["message"]["chat"].update(id=-5, type="group")
@@ -173,7 +181,7 @@ class TestBotHandler(unittest.TestCase):
         self.db.deactivate_chat(123)
         self.db.add_chat(-456, "Группа")
         with Database(self.path) as upgraded:
-            self.assertEqual([row["user_id"] for row in upgraded.user_page(0, 15)], [123])
+            self.assertEqual([row["user_id"] for row in upgraded.user_page(False, 0, 15)], [123])
             self.assertEqual(upgraded.active_chats(), ["-456"])
 
 

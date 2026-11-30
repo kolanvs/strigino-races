@@ -163,11 +163,13 @@ class Database:
                 "ON CONFLICT(user_id) DO UPDATE SET name=excluded.name, username=excluded.username",
                 (user["id"], name, user.get("username")))
 
-    def user_page(self, offset, limit):
+    def user_page(self, active, offset, limit):
         with self.lock:
             return self.conn.execute(
-                "SELECT user_id, name, username FROM users ORDER BY user_id LIMIT ? OFFSET ?",
-                (limit, offset)).fetchall()
+                "SELECT u.user_id, u.name, u.username FROM users u "
+                "LEFT JOIN chats c ON c.chat_id = CAST(u.user_id AS TEXT) "
+                "WHERE COALESCE(c.active, 0) = ? ORDER BY u.user_id LIMIT ? OFFSET ?",
+                (int(active), limit, offset)).fetchall()
 
     # -- рейсы ----------------------------------------------------------
 

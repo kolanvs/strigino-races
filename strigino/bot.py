@@ -20,11 +20,13 @@ MAX_INTERVAL = 30
 BUTTON_LABELS = {
     "/flights": "✈️ Табло вылетов",
     "/status": "📊 Статус бота",
-    "/users": "👥 Пользователи",
+    "/users": "👥 Активные",
+    "/inactive_users": "🔕 Неактивные",
     "/threshold": "🔔 Порог задержки",
     "/help": "❓ Справка",
 }
 BUTTON_COMMANDS = {label: command for command, label in BUTTON_LABELS.items()}
+BUTTON_COMMANDS["👥 Пользователи"] = "/users"  # ранее отправленная клавиатура
 
 _NUMBER_RE = re.compile(r"^\s*(\d{1,3})\s*$")
 
@@ -63,8 +65,9 @@ class BotHandler:
             return None
         rows = [["/flights", "/status"]]
         if self._private_admin(message):
-            rows.append(["/users", "/threshold"])
-        rows.append(["/help"])
+            rows.extend([["/users", "/inactive_users"], ["/threshold", "/help"]])
+        else:
+            rows.append(["/help"])
         keyboard = [[BUTTON_LABELS[command] for command in row] for row in rows]
         return {"keyboard": keyboard, "resize_keyboard": True}
 
@@ -137,16 +140,18 @@ class BotHandler:
             return chat_id, self._set_interval(int(number.group(1)))
 
         if admin:
-            match = re.fullmatch(r"/users(?:_([1-9][0-9]{0,8}))?", command)
+            match = re.fullmatch(r"(/users|/inactive_users)(?:_([1-9][0-9]{0,8}))?", command)
             if match:
-                return chat_id, self._users(int(match.group(1) or 1))
+                return chat_id, self._users(match.group(1), int(match.group(2) or 1))
 
         return chat_id, ("Не понял команду.\n\n" + help_text)
 
-    def _users(self, page):
+    def _users(self, command, page):
         size = 15
-        rows = self.db.user_page((page - 1) * size, size + 1)
-        lines = ["<b>Пользователи бота</b> · стр. %d" % page]
+        active = command == "/users"
+        rows = self.db.user_page(active, (page - 1) * size, size + 1)
+        title = "Активные пользователи" if active else "Неактивные пользователи"
+        lines = ["<b>%s</b> · стр. %d" % (title, page)]
         for row in rows[:size]:
             user_id = row["user_id"]
             url = ("https://t.me/" + row["username"] if row["username"]
@@ -156,7 +161,7 @@ class BotHandler:
         if not rows:
             lines.append("На этой странице нет пользователей.")
         if len(rows) > size:
-            lines.append("Дальше → /users_%d" % (page + 1))
+            lines.append("Дальше → %s_%d" % (command, page + 1))
         return "\n".join(lines)
 
     def _set_interval(self, minutes):
