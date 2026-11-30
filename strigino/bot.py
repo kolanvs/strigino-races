@@ -20,6 +20,7 @@ MAX_INTERVAL = 30
 BUTTON_LABELS = {
     "/flights": "✈️ Табло вылетов",
     "/status": "📊 Статус бота",
+    "/intervals": "⏱ Интервалы",
     "/users": "👥 Активные",
     "/inactive_users": "🔕 Неактивные",
     "/threshold": "🔔 Порог задержки",
@@ -63,11 +64,10 @@ class BotHandler:
         chat = message["chat"]
         if chat.get("type") != "private" or not self._is_allowed(chat["id"]):
             return None
-        rows = [["/flights", "/status"]]
         if self._private_admin(message):
-            rows.extend([["/users", "/inactive_users"], ["/threshold", "/help"]])
+            rows = [["/flights", "/status"], ["/users", "/inactive_users"], ["/threshold", "/help"]]
         else:
-            rows.append(["/help"])
+            rows = [["/flights", "/intervals"], ["/help"]]
         keyboard = [[BUTTON_LABELS[command] for command in row] for row in rows]
         return {"keyboard": keyboard, "resize_keyboard": True}
 
@@ -115,7 +115,11 @@ class BotHandler:
         if command == "/help":
             return chat_id, help_text
 
-        if command == "/status":
+        if command == "/intervals":
+            return chat_id, ("Период опроса: <b>%d мин</b>\nПорог задержки: <b>%d мин</b>"
+                             % (self.monitor.interval_minutes, self.monitor.threshold))
+
+        if admin and command == "/status":
             self.db.add_chat(chat_id, title)
             return chat_id, notify.status_message(
                 self.monitor.interval_minutes,

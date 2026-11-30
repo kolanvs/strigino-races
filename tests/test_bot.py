@@ -115,7 +115,7 @@ class TestBotHandler(unittest.TestCase):
         self.assertIn("не в списке", self.reply("/status", chat_id=999))
 
     def test_empty_allow_list_permits_everyone(self):
-        self.assertIn("Период опроса", self.reply("/status", chat_id=999))
+        self.assertIn("Период опроса", self.reply("/intervals", chat_id=999))
 
     def test_reader_menu_and_direct_commands(self):
         for cmd in ("/start", "/help", "/users", "/users_2", "/inactive_users", "/inactive_users_2", "/threshold 33", "27"):
@@ -125,16 +125,20 @@ class TestBotHandler(unittest.TestCase):
         self.assertEqual(self.monitor.interval_minutes, 5)
         self.assertEqual(self.monitor.threshold, 1)
         self.assertIn("999", self.reply("/myid", 999))
-        self.assertIn("Порог задержки", self.reply("/status", 999))
+        self.assertIn("Порог задержки", self.reply("/intervals", 999))
+        for cmd in ("/status", "/status@strigino_bot", "📊 Статус бота"):
+            self.assertEqual(self.reply(cmd, 999), self.reply("?", 999))
+        self.assertNotIn("/status", self.reply("/help", 999))
 
     def test_private_sender_required(self):
         for chat, sender in (({"id": -5, "type": "group"}, {"id": 100500}),
                              ({"id": 100500, "type": "private"}, {"id": 999}),
                              ({"id": 100500, "type": "private"}, {})):
-            for cmd in ("/users", "/threshold 15", "20"):
+            for cmd in ("/users", "/threshold 15", "20", "/status"):
                 _, reply = self.handler.handle_update(
                     {"message": {"chat": chat, "from": sender, "text": cmd}})
                 self.assertNotIn("/users", reply)
+                self.assertNotIn("Рейсов в базе", reply)
             self.assertEqual(self.monitor.interval_minutes, 5)
             self.assertEqual(self.monitor.threshold, 1)
         self.config.admin_user_id = 0
@@ -164,14 +168,15 @@ class TestBotHandler(unittest.TestCase):
         self.assertNotIn("<code>1</code>", self.reply("/inactive_users"))
 
     def test_keyboard_visibility(self):
-        public = [["✈️ Табло вылетов", "📊 Статус бота"], ["❓ Справка"]]
+        public = [["✈️ Табло вылетов", "⏱ Интервалы"], ["❓ Справка"]]
+        admin_first = ["✈️ Табло вылетов", "📊 Статус бота"]
         admin_row = ["👥 Активные", "🔕 Неактивные"]
         self.assertEqual(self.handler.reply_keyboard(message("/help"))["keyboard"],
-                         [public[0], admin_row, ["🔔 Порог задержки", "❓ Справка"]])
+                         [admin_first, admin_row, ["🔔 Порог задержки", "❓ Справка"]])
         self.assertEqual(self.handler.reply_keyboard(message("/help", 999))["keyboard"], public)
         for label in admin_row:
             self.assertEqual(self.reply(label, 999), self.reply("?", 999))
-        for label, cmd in zip(public[0] + admin_row + public[1],
+        for label, cmd in zip(admin_first + admin_row + public[1],
                               ["/flights", "/status", "/users", "/inactive_users", "/help"]):
             self.assertEqual(self.reply(label), self.reply(cmd))
         group = message("/start")
