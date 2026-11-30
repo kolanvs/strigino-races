@@ -154,8 +154,16 @@ class TestBotHandler(unittest.TestCase):
         self.assertIn('href="tg://user?id=16"', self.reply("/users_2"))
 
     def test_keyboard_visibility(self):
-        self.assertIn(["/users", "/threshold"], self.handler.reply_keyboard(message("/help"))["keyboard"])
-        self.assertNotIn("/users", str(self.handler.reply_keyboard(message("/help", 999))))
+        public = [["✈️ Табло вылетов", "📊 Статус бота"], ["❓ Справка"]]
+        admin_row = ["👥 Пользователи", "🔔 Порог задержки"]
+        self.assertEqual(self.handler.reply_keyboard(message("/help"))["keyboard"],
+                         [public[0], admin_row, public[1]])
+        self.assertEqual(self.handler.reply_keyboard(message("/help", 999))["keyboard"], public)
+        for label in admin_row:
+            self.assertEqual(self.reply(label, 999), self.reply("?", 999))
+        for label, cmd in zip(public[0] + admin_row + public[1],
+                              ["/flights", "/status", "/users", "/threshold", "/help"]):
+            self.assertEqual(self.reply(label), self.reply(cmd))
         group = message("/start")
         group["message"]["chat"].update(id=-5, type="group")
         self.assertIsNone(self.handler.reply_keyboard(group))

@@ -17,6 +17,15 @@ log = logging.getLogger("strigino.bot")
 MIN_INTERVAL = 2
 MAX_INTERVAL = 30
 
+BUTTON_LABELS = {
+    "/flights": "✈️ Табло вылетов",
+    "/status": "📊 Статус бота",
+    "/users": "👥 Пользователи",
+    "/threshold": "🔔 Порог задержки",
+    "/help": "❓ Справка",
+}
+BUTTON_COMMANDS = {label: command for command, label in BUTTON_LABELS.items()}
+
 _NUMBER_RE = re.compile(r"^\s*(\d{1,3})\s*$")
 
 
@@ -52,10 +61,12 @@ class BotHandler:
         chat = message["chat"]
         if chat.get("type") != "private" or not self._is_allowed(chat["id"]):
             return None
-        rows = [["/status", "/flights"], ["/help"]]
+        rows = [["/flights", "/status"]]
         if self._private_admin(message):
             rows.append(["/users", "/threshold"])
-        return {"keyboard": rows, "resize_keyboard": True}
+        rows.append(["/help"])
+        keyboard = [[BUTTON_LABELS[command] for command in row] for row in rows]
+        return {"keyboard": keyboard, "resize_keyboard": True}
 
     # -- обработка -------------------------------------------------------
 
@@ -75,6 +86,7 @@ class BotHandler:
         title = chat.get("title") or " ".join(
             filter(None, [chat.get("first_name"), chat.get("last_name")])) or ""
 
+        text = BUTTON_COMMANDS.get(text, text)
         command = text.split()[0].lower().split("@")[0]
         sender = message.get("from") or {}
         user_id = sender.get("id")
