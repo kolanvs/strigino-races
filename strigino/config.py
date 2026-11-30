@@ -6,6 +6,7 @@ import os
 DEFAULTS = {
     # Telegram
     "telegram_token": "",
+    "admin_user_id": 0,           # 0 — административные команды отключены
     "allowed_chat_ids": [],       # пусто — принимать любые чаты
 
     # Опрос табло
@@ -74,6 +75,9 @@ def load(path=None):
         raw = os.environ.get(ENV_PREFIX + key.upper())
         if raw is not None:
             values[key] = _coerce(default, raw)
+
+    if type(values["admin_user_id"]) is not int or values["admin_user_id"] < 0:
+        raise ValueError("admin_user_id должен быть целым неотрицательным числом")
 
     if values["database"] and path and not os.path.isabs(values["database"]):
         values["database"] = os.path.join(os.path.dirname(os.path.abspath(path)),

@@ -1,6 +1,7 @@
 {
     "telegram_token": "123456789:AAExampleTokenFromBotFather",
     "allowed_chat_ids": [],
+  "admin_user_id": 0,
 
     "poll_interval_minutes": 5,
     "include_tomorrow": true,

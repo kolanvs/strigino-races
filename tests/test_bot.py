@@ -17,6 +17,7 @@ def message(text, chat_id=100500, update_id=1):
     return {"update_id": update_id,
             "message": {"chat": {"id": chat_id, "type": "private",
                                  "first_name": "Николай"},
+                        "from": {"id": chat_id, "first_name": "Николай"},
                         "text": text}}
 
 
@@ -27,6 +28,7 @@ class TestBotHandler(unittest.TestCase):
         os.unlink(self.path)
         self.db = Database(self.path)
         self.config = config_module.load(None)
+        self.config.admin_user_id = 100500
         self.monitor = Monitor(self.db, self.config)
         self.handler = BotHandler(self.db, self.monitor, self.config)
 
@@ -112,6 +114,59 @@ class TestBotHandler(unittest.TestCase):
 
     def test_empty_allow_list_permits_everyone(self):
         self.assertIn("Период опроса", self.reply("/status", chat_id=999))
+
+    def test_reader_menu_and_direct_commands(self):
+        for cmd in ("/start", "/help", "/users", "/users_2", "/threshold 33", "27"):
+            result = self.reply(cmd, 999)
+            for hidden in ("/users", "/threshold", "число от 2 до 30", "tg://user"):
+                self.assertNotIn(hidden, result)
+        self.assertEqual(self.monitor.interval_minutes, 5)
+        self.assertEqual(self.monitor.threshold, 1)
+        self.assertIn("999", self.reply("/myid", 999))
+        self.assertIn("Порог задержки", self.reply("/status", 999))
+
+    def test_private_sender_required(self):
+        for chat, sender in (({"id": -5, "type": "group"}, {"id": 100500}),
+                             ({"id": 100500, "type": "private"}, {"id": 999}),
+                             ({"id": 100500, "type": "private"}, {})):
+            for cmd in ("/users", "/threshold 15", "20"):
+                _, reply = self.handler.handle_update(
+                    {"message": {"chat": chat, "from": sender, "text": cmd}})
+                self.assertNotIn("/users", reply)
+            self.assertEqual(self.monitor.interval_minutes, 5)
+            self.assertEqual(self.monitor.threshold, 1)
+        self.config.admin_user_id = 0
+        self.assertNotIn("/users", self.reply("/help"))
+        self.reply("20")
+        self.assertEqual(self.monitor.interval_minutes, 5)
+
+    def test_user_profiles_and_pagination(self):
+        for user_id in range(1, 17):
+            self.reply("/help", user_id)
+        update = message("/stop", 1)
+        update["message"]["from"].update(username="test_user", first_name="<Тест>")
+        self.handler.handle_update(update)
+        self.assertIn("/users", self.reply("/start"))
+        result = self.reply("/users")
+        self.assertIn('href="https://t.me/test_user">&lt;Тест&gt;', result)
+        self.assertIn('href="tg://user?id=2"', result)
+        self.assertIn("/users_2", result)
+        self.assertIn('href="tg://user?id=16"', self.reply("/users_2"))
+
+    def test_keyboard_visibility(self):
+        self.assertIn(["/users", "/threshold"], self.handler.reply_keyboard(message("/help"))["keyboard"])
+        self.assertNotIn("/users", str(self.handler.reply_keyboard(message("/help", 999))))
+        group = message("/start")
+        group["message"]["chat"].update(id=-5, type="group")
+        self.assertIsNone(self.handler.reply_keyboard(group))
+
+    def test_existing_private_chats_appear_after_upgrade(self):
+        self.db.add_chat(123, "Ранее подписан")
+        self.db.deactivate_chat(123)
+        self.db.add_chat(-456, "Группа")
+        with Database(self.path) as upgraded:
+            self.assertEqual([row["user_id"] for row in upgraded.user_page(0, 15)], [123])
+            self.assertEqual(upgraded.active_chats(), ["-456"])
 
 
 if __name__ == "__main__":

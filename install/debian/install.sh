@@ -77,6 +77,7 @@ else
 {
     "telegram_token": "${TOKEN}",
     "allowed_chat_ids": [],
+    "admin_user_id": 0,
     "poll_interval_minutes": 5,
     "min_delay_minutes": 1,
     "departed_min_delay_minutes": 15,

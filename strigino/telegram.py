@@ -87,7 +87,7 @@ class TelegramClient:
         return self._call("getMe")
 
     def send_message(self, chat_id, text, disable_notification=False,
-                     parse_mode="HTML"):
+                     parse_mode="HTML", reply_markup=None):
         params = {
             "chat_id": chat_id,
             "text": text,
@@ -96,6 +96,8 @@ class TelegramClient:
         }
         if parse_mode:
             params["parse_mode"] = parse_mode
+        if reply_markup:
+            params["reply_markup"] = json.dumps(reply_markup)
         return self._call("sendMessage", params)
 
     def get_updates(self, offset=None, timeout=25):

@@ -80,6 +80,15 @@ CREATE TABLE IF NOT EXISTS settings (
     key    TEXT PRIMARY KEY,
     value  TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS users (
+    user_id INTEGER PRIMARY KEY,
+    name TEXT,
+    username TEXT
+);
+INSERT OR IGNORE INTO users(user_id, name)
+SELECT CAST(chat_id AS INTEGER), title FROM chats
+WHERE CAST(chat_id AS INTEGER) > 0 AND CAST(CAST(chat_id AS INTEGER) AS TEXT) = chat_id;
 """
 
 
@@ -145,6 +154,20 @@ class Database:
     def active_chats(self):
         return [row["chat_id"] for row in
                 self.conn.execute("SELECT chat_id FROM chats WHERE active = 1")]
+
+    def remember_user(self, user):
+        name = " ".join(filter(None, (user.get("first_name"), user.get("last_name"))))
+        with self.lock:
+            self.conn.execute(
+                "INSERT INTO users(user_id, name, username) VALUES (?, ?, ?) "
+                "ON CONFLICT(user_id) DO UPDATE SET name=excluded.name, username=excluded.username",
+                (user["id"], name, user.get("username")))
+
+    def user_page(self, offset, limit):
+        with self.lock:
+            return self.conn.execute(
+                "SELECT user_id, name, username FROM users ORDER BY user_id LIMIT ? OFFSET ?",
+                (limit, offset)).fetchall()
 
     # -- рейсы ----------------------------------------------------------
 

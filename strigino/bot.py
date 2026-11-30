@@ -6,6 +6,7 @@
 
 import logging
 import re
+from html import escape
 
 from . import notify
 from .telegram import TelegramError
@@ -39,6 +40,23 @@ class BotHandler:
             return True
         return str(chat_id) in {str(x) for x in self.config.allowed_chat_ids}
 
+    def _private_admin(self, message):
+        sender = message.get("from") or {}
+        chat = message.get("chat") or {}
+        return (bool(self.config.admin_user_id) and not sender.get("is_bot")
+                and not message.get("sender_chat") and chat.get("type") == "private"
+                and sender.get("id") == chat.get("id") == self.config.admin_user_id)
+
+    def reply_keyboard(self, update):
+        message = update["message"]
+        chat = message["chat"]
+        if chat.get("type") != "private" or not self._is_allowed(chat["id"]):
+            return None
+        rows = [["/status", "/flights"], ["/help"]]
+        if self._private_admin(message):
+            rows.append(["/users", "/threshold"])
+        return {"keyboard": rows, "resize_keyboard": True}
+
     # -- обработка -------------------------------------------------------
 
     def handle_update(self, update):
@@ -58,17 +76,29 @@ class BotHandler:
             filter(None, [chat.get("first_name"), chat.get("last_name")])) or ""
 
         command = text.split()[0].lower().split("@")[0]
+        sender = message.get("from") or {}
+        user_id = sender.get("id")
+        known_user = (type(user_id) is int and user_id > 0
+                      and not sender.get("is_bot") and not message.get("sender_chat"))
+        if known_user:
+            self.db.remember_user(sender)
+        private = known_user and chat.get("type") == "private" and chat_id == user_id
+        admin = self._private_admin(message)
+        help_text = notify.HELP_TEXT + (notify.ADMIN_HELP if admin else "")
+
+        if command == "/myid" and private:
+            return chat_id, "Ваш Telegram ID: <code>%d</code>" % user_id
 
         if command in ("/start", "/subscribe"):
             self.db.add_chat(chat_id, title)
-            return chat_id, notify.SUBSCRIBED_TEXT
+            return chat_id, notify.SUBSCRIBED_TEXT + "\n" + help_text
 
         if command in ("/stop", "/unsubscribe"):
             self.db.deactivate_chat(chat_id)
             return chat_id, "Оповещения отключены. /start — включить снова."
 
         if command == "/help":
-            return chat_id, notify.HELP_TEXT
+            return chat_id, help_text
 
         if command == "/status":
             self.db.add_chat(chat_id, title)
@@ -86,15 +116,36 @@ class BotHandler:
             return chat_id, notify.flights_message(
                 rows[:20], self.config.include_flight_number)
 
-        if command == "/threshold":
+        if admin and command == "/threshold":
             return chat_id, self._set_threshold(text)
 
         number = _NUMBER_RE.match(text)
-        if number:
+        if admin and number:
             self.db.add_chat(chat_id, title)
             return chat_id, self._set_interval(int(number.group(1)))
 
-        return chat_id, ("Не понял команду.\n\n" + notify.HELP_TEXT)
+        if admin:
+            match = re.fullmatch(r"/users(?:_([1-9][0-9]{0,8}))?", command)
+            if match:
+                return chat_id, self._users(int(match.group(1) or 1))
+
+        return chat_id, ("Не понял команду.\n\n" + help_text)
+
+    def _users(self, page):
+        size = 15
+        rows = self.db.user_page((page - 1) * size, size + 1)
+        lines = ["<b>Пользователи бота</b> · стр. %d" % page]
+        for row in rows[:size]:
+            user_id = row["user_id"]
+            url = ("https://t.me/" + row["username"] if row["username"]
+                   else "tg://user?id=%d" % user_id)
+            name = escape((row["name"] or str(user_id))[:80])
+            lines.append('<a href="%s">%s</a> · <code>%d</code>' % (escape(url), name, user_id))
+        if not rows:
+            lines.append("На этой странице нет пользователей.")
+        if len(rows) > size:
+            lines.append("Дальше → /users_%d" % (page + 1))
+        return "\n".join(lines)
 
     def _set_interval(self, minutes):
         if not MIN_INTERVAL <= minutes <= MAX_INTERVAL:
@@ -131,7 +182,7 @@ def poll_updates(client, db, handler, offset_key="telegram_offset", timeout=25):
             continue
         if chat_id is not None and reply:
             try:
-                client.send_message(chat_id, reply)
+                client.send_message(chat_id, reply, reply_markup=handler.reply_keyboard(update))
             except TelegramError as exc:
                 log.error("не удалось ответить в чат %s: %s", chat_id, exc)
     return len(updates or [])
