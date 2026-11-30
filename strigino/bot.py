@@ -67,7 +67,7 @@ class BotHandler:
         if self._private_admin(message):
             rows = [["/flights", "/status"], ["/users", "/inactive_users"], ["/threshold", "/help"]]
         else:
-            rows = [["/flights", "/intervals"], ["/help"]]
+            rows = [["/flights", "/help"]]
         keyboard = [[BUTTON_LABELS[command] for command in row] for row in rows]
         return {"keyboard": keyboard, "resize_keyboard": True}
 
@@ -115,7 +115,7 @@ class BotHandler:
         if command == "/help":
             return chat_id, help_text
 
-        if command == "/intervals":
+        if admin and command == "/intervals":
             return chat_id, ("Период опроса: <b>%d мин</b>\nПорог задержки: <b>%d мин</b>"
                              % (self.monitor.interval_minutes, self.monitor.threshold))
 
