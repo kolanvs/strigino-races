@@ -175,10 +175,10 @@ class Database:
         return self.conn.execute(
             "SELECT * FROM flights WHERE leg_key = ?", (leg_key,)).fetchone()
 
-    def upsert_flight(self, row, departed=None, cancelled=None):
-        """Записать текущее состояние рейса, сохранив служебные флаги."""
+    def upsert_flight(self, row, departed=None, cancelled=None, observed_at=None):
+        """Обновить last_seen_utc только при изменении данных табло."""
         with self.lock:
-            now = iso(now_utc())
+            now = iso(observed_at or now_utc())
             departed = int(row.is_departed if departed is None else departed)
             cancelled = int(row.is_cancelled if cancelled is None else cancelled)
             self.conn.execute(
@@ -199,7 +199,12 @@ class Database:
                 "   href = excluded.href,"
                 "   departed = excluded.departed,"
                 "   cancelled = excluded.cancelled,"
-                "   last_seen_utc = excluded.last_seen_utc",
+                "   last_seen_utc = excluded.last_seen_utc"
+                " WHERE (flight_no, airline, dest_name, route, scheduled_utc, expected_utc,"
+                "        status, note, href, departed, cancelled) IS NOT"
+                "       (excluded.flight_no, excluded.airline, excluded.dest_name, excluded.route,"
+                "        excluded.scheduled_utc, excluded.expected_utc, excluded.status,"
+                "        excluded.note, excluded.href, excluded.departed, excluded.cancelled)",
                 (row.leg_key, row.kind, row.site_uid, row.flight_no, row.airline,
                  row.dest_name, row.dest_iata, row.route, iso(row.scheduled),
                  iso(row.expected), row.status, row.note, row.href,
@@ -215,6 +220,13 @@ class Database:
         return self.conn.execute(
             "SELECT * FROM flights WHERE departed = 0 AND cancelled = 0"
             " ORDER BY expected_utc").fetchall()
+
+    def delete_stale_flights(self, cutoff):
+        with self.lock:
+            return self.conn.execute(
+                "DELETE FROM flights WHERE departed = 0 AND cancelled = 0"
+                " AND expected_utc <= ? AND last_seen_utc <= ?",
+                (iso(cutoff), iso(cutoff))).rowcount
 
     # -- задержки -------------------------------------------------------
 

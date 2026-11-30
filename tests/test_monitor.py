@@ -348,6 +348,39 @@ class TestInconsistentBoard(MonitorTestCase):
 
 
 class TestCleanup(MonitorTestCase):
+    def test_stale_flight_expires_once_after_expected_departure(self):
+        scheduled = SEPT(9, 18, 0)
+        expected = SEPT(10, 2, 0)
+        row = make_row(scheduled, expected)
+        self.db.add_chat("100500")
+        self.poll_at(scheduled, [row])
+        cutoff = expected + timedelta(hours=12)
+        self.poll_at(cutoff - timedelta(seconds=1), [row])
+        self.assertEqual(len(self.db.active_flights()), 1)
+        for moment in (cutoff, cutoff + timedelta(minutes=5)):
+            self.poll_at(moment, [row])
+            self.assertIsNone(self.db.get_flight(row.leg_key))
+            self.assertEqual(self.db.delays_for(row.leg_key), [])
+            self.assertEqual(self.messages(), [])
+        self.poll_at(cutoff, [make_row(scheduled, cutoff + timedelta(hours=2))])
+        self.assertEqual(len(self.db.active_flights()), 1)
+
+    def test_recent_update_and_finished_flights_survive(self):
+        t = SEPT(9, 8, 0)
+        rows = [make_row(t, t, uid=str(i), status=s)
+                for i, s in enumerate(["", "Вылетел", "Отменен"])]
+        self.poll_at(t, rows)
+        later = t + timedelta(hours=12)
+        self.poll_at(later, [make_row(t, t, uid="0", status="Посадка")])
+        self.assertEqual(self.db.stats()["flights"], 3)
+        monitor_module.now_utc = lambda: later + timedelta(hours=12)
+        def offline(**kwargs):
+            raise monitor_module.BoardError("offline")
+        monitor_module.fetch_departures = offline
+        self.monitor.poll()
+        self.assertIsNone(self.db.get_flight(rows[0].leg_key))
+        self.assertEqual(self.db.stats()["flights"], 2)
+
     def test_removes_records_older_than_keep_days(self):
         self.poll_at(SEPT(9, 10, 0), [])
         old = SEPT(9, 20, 50) - timedelta(days=20)

@@ -30,6 +30,7 @@ LAST_CLEANUP_KEY = "last_cleanup_utc"
 # Допуск закрывает расхождение часов аэропорта и сервера: без него вылет,
 # отмеченный ровно в момент опроса, лишний раз откладывался бы на цикл.
 DEPARTURE_TOLERANCE = timedelta(minutes=5)
+STALE_FLIGHT_AGE = timedelta(hours=12)
 
 
 class Monitor:
@@ -70,6 +71,7 @@ class Monitor:
                 user_agent=self.config.user_agent,
             )
         except BoardError as exc:
+            self._expire_stale_flights()
             self.last_error = str(exc)
             log.error("не удалось получить табло: %s", exc)
             return {"error": str(exc)}
@@ -87,11 +89,17 @@ class Monitor:
             except Exception:  # один битый рейс не должен ронять цикл
                 log.exception("ошибка обработки рейса %s", row.leg_key)
 
+        self._expire_stale_flights()
         self.db.set_setting(SEEDED_KEY, "1")
         self.db.set_setting(LAST_POLL_KEY, iso(now_utc()))
         self.last_error = None
         log.info("опрос: %s", result)
         return result
+
+    def _expire_stale_flights(self):
+        removed = self.db.delete_stale_flights(now_utc() - STALE_FLIGHT_AGE)
+        if removed:
+            log.info("Удалено зависших рейсов: %d", removed)
 
     def _process(self, row, seeding, result):
         previous = self.db.get_flight(row.leg_key)
@@ -109,8 +117,11 @@ class Monitor:
             return
 
         if previous is None:
+            # Не восстанавливать просроченную строку из очередной копии табло.
+            if not row.is_departed and not row.is_cancelled and row.expected <= detected - STALE_FLIGHT_AGE:
+                return
             result["new"] += 1
-            self.db.upsert_flight(row)
+            self.db.upsert_flight(row, observed_at=detected)
             # Рейс может появиться на табло уже с объявленной задержкой.
             if (not row.is_departed and not row.is_cancelled
                     and row.delay_minutes >= self.threshold):
@@ -127,7 +138,7 @@ class Monitor:
                 and row.delay_minutes >= self.threshold):
             self._record_delay(row, previous_expected, detected, seeding, result)
 
-        self.db.upsert_flight(row)
+        self.db.upsert_flight(row, observed_at=detected)
         flight = self.db.get_flight(row.leg_key)
 
         # 2. Рейс вылетел.
