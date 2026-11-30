@@ -73,7 +73,8 @@ CREATE TABLE IF NOT EXISTS chats (
     chat_id    TEXT PRIMARY KEY,
     title      TEXT,
     added_utc  TEXT NOT NULL,
-    active     INTEGER NOT NULL DEFAULT 1
+    active     INTEGER NOT NULL DEFAULT 1,
+    deactivated_utc TEXT
 );
 
 CREATE TABLE IF NOT EXISTS settings (
@@ -102,6 +103,11 @@ class Database:
                                     isolation_level=None)
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
+        with self.conn:
+            self.conn.execute("BEGIN IMMEDIATE")
+            columns = self.conn.execute("PRAGMA table_info(chats)")
+            if "deactivated_utc" not in {row["name"] for row in columns}:
+                self.conn.execute("ALTER TABLE chats ADD COLUMN deactivated_utc TEXT")
         # Опрос табло и long polling бота пишут из разных потоков; блокировка
         # делает атомарными не только отдельные запросы, но и связки
         # "записать задержку -> прочитать её историю".
@@ -149,7 +155,9 @@ class Database:
 
     def deactivate_chat(self, chat_id):
         with self.lock:
-            self.conn.execute("UPDATE chats SET active = 0 WHERE chat_id = ?", (str(chat_id),))
+            self.conn.execute(
+                "UPDATE chats SET active = 0, deactivated_utc = ? WHERE chat_id = ? AND active = 1",
+                (iso(now_utc()), str(chat_id)))
 
     def active_chats(self):
         return [row["chat_id"] for row in
@@ -166,7 +174,7 @@ class Database:
     def user_page(self, active, offset, limit):
         with self.lock:
             return self.conn.execute(
-                "SELECT u.user_id, u.name, u.username FROM users u "
+                "SELECT u.user_id, u.name, u.username, c.added_utc, c.deactivated_utc FROM users u "
                 "LEFT JOIN chats c ON c.chat_id = CAST(u.user_id AS TEXT) "
                 "WHERE COALESCE(c.active, 0) = ? ORDER BY u.user_id LIMIT ? OFFSET ?",
                 (int(active), limit, offset)).fetchall()

@@ -10,7 +10,7 @@ from html import escape
 
 from . import notify
 from .telegram import TelegramError
-from .timeutil import parse_iso
+from .timeutil import parse_iso, to_msk
 
 log = logging.getLogger("strigino.bot")
 
@@ -151,13 +151,22 @@ class BotHandler:
         active = command == "/users"
         rows = self.db.user_page(active, (page - 1) * size, size + 1)
         title = "Активные пользователи" if active else "Неактивные пользователи"
-        lines = ["<b>%s</b> · стр. %d" % (title, page)]
+        lines = ["<b>%s</b> · стр. %d · МСК" % (title, page)]
         for row in rows[:size]:
             user_id = row["user_id"]
             url = ("https://t.me/" + row["username"] if row["username"]
                    else "tg://user?id=%d" % user_id)
             name = escape((row["name"] or str(user_id))[:80])
-            lines.append('<a href="%s">%s</a> · <code>%d</code>' % (escape(url), name, user_id))
+            lines.append('\n<a href="%s">%s</a> · <code>%d</code>' % (escape(url), name, user_id))
+            if row["added_utc"]:
+                first = to_msk(parse_iso(row["added_utc"])).strftime("%d.%m.%Y %H:%M")
+                lines.append("Первая подписка: " + first)
+                if not active:
+                    stopped = parse_iso(row["deactivated_utc"])
+                    when = to_msk(stopped).strftime("%d.%m.%Y %H:%M") if stopped else "дата неизвестна"
+                    lines.append("Отключение: " + when)
+            else:
+                lines.append("Подписки ещё не было")
         if not rows:
             lines.append("На этой странице нет пользователей.")
         if len(rows) > size:

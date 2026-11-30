@@ -4,6 +4,8 @@ import os
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -175,6 +177,25 @@ class TestBotHandler(unittest.TestCase):
         group = message("/start")
         group["message"]["chat"].update(id=-5, type="group")
         self.assertIsNone(self.handler.reply_keyboard(group))
+
+    def test_subscription_dates(self):
+        def at(hour):
+            return patch("strigino.db.now_utc", return_value=datetime(2026, 11, 30, hour, tzinfo=timezone.utc))
+        with at(8):
+            self.reply("/start", 123)
+        with at(10):
+            self.reply("/stop", 123)
+        with at(11):
+            self.reply("/stop", 123)
+        inactive = self.reply("/inactive_users")
+        self.assertIn("Первая подписка: 30.11.2026 11:00", inactive)
+        self.assertIn("Отключение: 30.11.2026 13:00", inactive)
+        with at(12):
+            self.reply("/start", 123)
+        self.assertIn("Первая подписка: 30.11.2026 11:00", self.reply("/users"))
+        with at(13):
+            self.db.deactivate_chat(123)
+        self.assertIn("Отключение: 30.11.2026 16:00", self.reply("/inactive_users"))
 
     def test_existing_private_chats_appear_after_upgrade(self):
         self.db.add_chat(123, "Ранее подписан")
