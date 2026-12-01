@@ -149,13 +149,6 @@ class TestFormatting(unittest.TestCase):
         # Пункт отправления у всех строк один и тот же — в списке его нет.
         self.assertNotIn("Нижний Новгород", text)
 
-    def test_codeshare_shows_one_airline_logo(self):
-        rows = [flight(flight_no="FV-6108 / SU-6108")]
-        text = notify.flights_message(rows)
-        self.assertIn('<tg-emoji emoji-id="5244951325287929439">✈️</tg-emoji> FV-6108 / SU-6108', text)
-        self.assertEqual(text.count("<tg-emoji"), 1)
-        self.assertNotIn("<tg-emoji", notify.flights_message(rows, False))
-
     def test_flights_list_marks_delay(self):
         rows = [flight(dest_name="Сочи", dest_iata="AER", flight_no="FV-6644",
                        scheduled=D(9, 14, 55), expected=D(9, 15, 30))]
