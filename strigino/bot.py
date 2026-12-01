@@ -67,12 +67,19 @@ class BotHandler:
             return True
         return str(chat_id) in {str(x) for x in self.config.allowed_chat_ids}
 
-    def _private_admin(self, message):
+    def _private_owner(self, message):
         sender = message.get("from") or {}
         chat = message.get("chat") or {}
         return (bool(self.config.admin_user_id) and not sender.get("is_bot")
                 and not message.get("sender_chat") and chat.get("type") == "private"
                 and sender.get("id") == chat.get("id") == self.config.admin_user_id)
+
+    def _mode_key(self):
+        return f"admin_mode:{self.config.admin_user_id}"
+
+    def _private_admin(self, message):
+        return (self._private_owner(message)
+                and self.db.get_setting(self._mode_key(), "admin") == "admin")
 
     def reply_keyboard(self, update):
         message = update["message"]
@@ -120,6 +127,11 @@ class BotHandler:
             self.db.remember_user(sender)
         private = known_user and chat.get("type") == "private" and chat_id == user_id
         admin = self._private_admin(message)
+        if command == "/admin" and self._private_owner(message):
+            self.db.set_setting(self._mode_key(), "user" if admin else "admin")
+            if admin:
+                return chat_id, "Включён режим пользователя. Вернуться к управлению — /admin."
+            return chat_id, "Включён режим администратора."
         help_text = notify.HELP_TEXT + (notify.ADMIN_HELP if admin else "")
 
         if private and command in PERSONAL:

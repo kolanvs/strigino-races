@@ -132,14 +132,31 @@ class TestBotHandler(unittest.TestCase):
         self.assertNotIn("/status", self.reply("/help", 999))
         self.assertNotIn("/intervals", self.reply("/help", 999))
 
+    def test_admin_mode_toggle(self):
+        self.assertIn("режим пользователя", self.reply("/admin"))
+        self.assertEqual(self.handler.reply_keyboard(message("/admin")),
+                         self.handler.reply_keyboard(message("/help", 999)))
+        for cmd in ("/help", "/users", "/intervals", "/status", "/threshold 20", "25"):
+            self.assertEqual(self.reply(cmd), self.reply(cmd, 999))
+        self.assertEqual(self.monitor.interval_minutes, 5)
+        self.assertEqual(self.monitor.threshold, 1)
+        self.assertEqual(self.reply("/admin", 999), self.reply("?", 999))
+        with Database(self.path) as reopened:
+            handler = BotHandler(reopened, Monitor(reopened, self.config), self.config)
+            self.assertNotIn("/admin", handler.handle_update(message("/help"))[1])
+        self.assertIn("режим администратора", self.reply("/admin"))
+        self.assertIn("/admin", self.reply("/help"))
+        self.assertIn("Рейсов в базе", self.reply("/status"))
+
     def test_private_sender_required(self):
         for chat, sender in (({"id": -5, "type": "group"}, {"id": 100500}),
                              ({"id": 100500, "type": "private"}, {"id": 999}),
                              ({"id": 100500, "type": "private"}, {})):
-            for cmd in ("/users", "/threshold 15", "20", "/status", "/intervals"):
+            for cmd in ("/admin", "/users", "/threshold 15", "20", "/status", "/intervals"):
                 _, reply = self.handler.handle_update(
                     {"message": {"chat": chat, "from": sender, "text": cmd}})
                 self.assertNotIn("/users", reply)
+                self.assertNotIn("Включён режим", reply)
                 self.assertNotIn("Рейсов в базе", reply)
                 self.assertNotIn("Период опроса:", reply)
             self.assertEqual(self.monitor.interval_minutes, 5)
