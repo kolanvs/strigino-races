@@ -141,6 +141,15 @@ def cancelled_message(flight, include_flight_number=True):
     return "\n".join(lines)
 
 
+# Логотипы из набора t.me/addemoji/logoskirnel_city.
+AIRLINE_EMOJI = {
+    "DP": "5244719225255254489",
+    "FV": "5244951325287929439",
+    "5N": "5244872486868243944",
+    "U6": "5244612478138078635",
+}
+
+
 def flights_message(rows, include_flight_number=True):
     """Ответ на /flights — ближайшие вылеты, сгруппированные по дням.
 
@@ -168,6 +177,11 @@ def flights_message(rows, include_flight_number=True):
         # и тот же, а место на экране телефона не бесконечное.
         title = "%s → %s" % (parts["number"], parts["target"]) \
             if (include_flight_number and parts["number"]) else parts["target"]
+        if include_flight_number:
+            carrier = parts["number"].partition("-")[0].upper()
+            emoji_id = AIRLINE_EMOJI.get(carrier)
+            if emoji_id:
+                title = f'<tg-emoji emoji-id="{emoji_id}">✈️</tg-emoji> {title}'
 
         minutes = int((expected - scheduled).total_seconds() // 60)
         if minutes > 0:
