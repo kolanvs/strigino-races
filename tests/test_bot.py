@@ -188,7 +188,7 @@ class TestBotHandler(unittest.TestCase):
         self.assertNotIn("<code>1</code>", self.reply("/inactive_users"))
 
     def test_keyboard_visibility(self):
-        settings = [["🕒 Период уведомлений", "⏳ Мой порог задержки"], ["🔕 Отключить оповещения"]]
+        settings = [["🕒 Период уведомлений", "⏳ Мой порог задержки"], ["🔔 Включить оповещения"]]
         public = [["✈️ Табло вылетов", "❓ Справка"]] + settings
         admin_first = ["✈️ Табло вылетов", "📊 Статус бота"]
         admin_row = ["👥 Активные", "🔕 Неактивные"]
@@ -203,6 +203,15 @@ class TestBotHandler(unittest.TestCase):
         group = message("/start")
         group["message"]["chat"].update(id=-5, type="group")
         self.assertIsNone(self.handler.reply_keyboard(group))
+
+    def test_subscription_button_tracks_each_chat(self):
+        for chat in (999, self.config.admin_user_id):
+            for label, expected in (("🔔 Включить оповещения", "🔕 Отключить оповещения"),
+                                    ("🔕 Отключить оповещения", "🔔 Включить оповещения"),
+                                    ("🔔 Включить оповещения", "🔕 Отключить оповещения")):
+                self.reply(label, chat)
+                self.assertEqual(self.handler.reply_keyboard(message(label, chat))["keyboard"][-1],
+                                 [expected])
 
     def test_personal_delivery(self):
         for chat in (111, 222):

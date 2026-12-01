@@ -31,6 +31,7 @@ BUTTON_LABELS = {
     "/threshold": "🔔 Порог задержки",
     "/help": "❓ Справка",
     "/stop": "🔕 Отключить оповещения",
+    "/start": "🔔 Включить оповещения",
 }
 BUTTON_LABELS.update({cmd: label for cmd, (_, label) in PERSONAL.items()})
 BUTTON_COMMANDS = {label: command for command, label in BUTTON_LABELS.items()}
@@ -90,7 +91,8 @@ class BotHandler:
             rows = [["/flights", "/status"], ["/users", "/inactive_users"], ["/threshold", "/help"]]
         else:
             rows = [["/flights", "/help"]]
-        rows.extend([list(PERSONAL), ["/stop"]])
+        subscription_command = "/stop" if self.db.is_chat_active(chat["id"]) else "/start"
+        rows.extend([list(PERSONAL), [subscription_command]])
         keyboard = [[BUTTON_LABELS[command] for command in row] for row in rows]
         text = message.get("text", "").strip()
         command = BUTTON_COMMANDS.get(text, text).lower().split("@")[0]

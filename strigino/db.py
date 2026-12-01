@@ -188,6 +188,12 @@ class Database:
             "WHERE c.active=1 AND COALESCE(p.delay_threshold <= ?, ?)",
             (minutes, default_matches))]
 
+    def is_chat_active(self, chat_id):
+        with self.lock:
+            return self.conn.execute(
+                "SELECT 1 FROM chats WHERE chat_id = ? AND active = 1",
+                (str(chat_id),)).fetchone() is not None
+
     def active_chats(self):
         return [row["chat_id"] for row in
                 self.conn.execute("SELECT chat_id FROM chats WHERE active = 1")]
