@@ -141,23 +141,13 @@ def cancelled_message(flight, include_flight_number=True):
     return "\n".join(lines)
 
 
-def arrivals_message(rows, include_flight_number=True):
-    if not rows:
-        return ""
-    lines = ["", "", "<b>Прилёты в Стригино</b>"]
-    for row in rows:
-        number = escape(row.flight_no) + " · " if include_flight_number and row.flight_no else ""
-        lines.append(f"{fmt_ru(row.expected)} · {number}{escape(row.dest_name)} → Стригино · <b>{row.arrival_state}</b>")
-    return "\n".join(lines)
-
-
-def flights_message(rows, include_flight_number=True):
+def flights_message(rows, include_flight_number=True, outbound=None):
     """Ответ на /flights — ближайшие вылеты, сгруппированные по дням.
 
     Дата выносится в заголовок группы, а не повторяется в каждой строке:
     в списке из двух десятков рейсов это половина текста.
     """
-    if not rows:
+    if not rows and outbound is None:
         return "\U0001f4cb <b>Ближайшие вылеты</b>\n\nНа табло нет предстоящих рейсов."
 
     lines = ["\U0001f4cb <b>Ближайшие вылеты</b>"]
@@ -187,6 +177,19 @@ def flights_message(rows, include_flight_number=True):
             mark = ""
         lines.append("%s · %s%s" % (fmt_ru_time(scheduled), title, mark))
 
+    if not rows:
+        lines.append("На табло нет предстоящих рейсов.")
+    if outbound is not None:
+        lines.extend(["", "<b>Вылетели из Стригино</b>"])
+        if not outbound:
+            lines.append("Сейчас нет подтверждённых рейсов в полёте или посадок за последние 2 часа.")
+        for row in outbound:
+            parts = _parts(row)
+            number = parts["number"] + " → " if include_flight_number else ""
+            status = row["state"]
+            if row["landed"]:
+                status += " в " + fmt_ru_time(parse_iso(row["landed"])) + " МСК"
+            lines.append(f'{fmt_ru_time(parse_iso(row["expected_utc"]))} · {number}{parts["target"]} · <b>{status}</b>')
     return "\n".join(lines)
 
 

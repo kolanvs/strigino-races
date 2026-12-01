@@ -11,8 +11,9 @@ import logging
 from datetime import timedelta
 
 from . import notify
-from .board import BoardError, fetch, fetch_departures, merge_codeshares, parse_board
-from .timeutil import iso, now_utc, parse_iso, to_msk
+from .tracking import outbound_status
+from .board import BoardError, fetch_departures
+from .timeutil import iso, now_utc, parse_iso
 
 log = logging.getLogger("strigino.monitor")
 
@@ -38,38 +39,6 @@ class Monitor:
         self.db = db
         self.config = config
         self.last_error = None
-        self._arrival_pages = {}
-
-    def poll_arrivals(self):
-        now = now_utc()
-        today = to_msk(now).date()
-        pages = {}
-        for offset, date_filter in ((-1, "yesterday"), (0, ""), (1, "tomorrow")):
-            day = today + timedelta(days=offset)
-            params = {"type": "arr", "ready": "yes"}
-            if date_filter:
-                params["date"] = date_filter
-            try:
-                source = fetch(params=params, timeout=self.config.http_timeout,
-                               retries=self.config.http_retries, user_agent=self.config.user_agent)
-                pages[day] = (now, [r for r in parse_board(source, now) if r.kind == "arr"])
-            except BoardError as exc:
-                log.warning("Сбой табло прилётов за %s: %s", day, exc)
-                if day in self._arrival_pages:
-                    pages[day] = self._arrival_pages[day]
-        self._arrival_pages = pages
-
-    def visible_arrivals(self):
-        now = now_utc()
-        rows = []
-        for observed, page in self._arrival_pages.values():
-            for row in page:
-                if row.arrival_state == "Сел" and now - timedelta(hours=2) <= row.expected <= now:
-                    rows.append(row)
-                elif (row.arrival_state == "Летит" and
-                      observed >= now - timedelta(minutes=max(15, 2 * self.interval_minutes))):
-                    rows.append(row)
-        return sorted(merge_codeshares(rows), key=lambda r: r.expected)
 
     # -- настройки, которые можно менять из бота -------------------------
 
@@ -127,6 +96,12 @@ class Monitor:
         self.last_error = None
         log.info("опрос: %s", result)
         return result
+
+    def poll_outbound(self):
+        for row in self.db.outbound_to_check(now_utc()):
+            checked = now_utc()
+            state, landed = outbound_status(row, checked)
+            self.db.record_tracking(row["leg_key"], checked, state, landed)
 
     def _expire_stale_flights(self):
         removed = self.db.delete_stale_flights(now_utc() - STALE_FLIGHT_AGE)

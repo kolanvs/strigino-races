@@ -147,15 +147,6 @@ class BoardRow:
         return "отмен" in status or "cancel" in status
 
     @property
-    def arrival_state(self):
-        state = self.status.strip().casefold()
-        if state in ("прибыл", "приземлился", "arrived", "landed"):
-            return "Сел"
-        if state in ("вылетел", "в полете", "в полёте", "в пути", "departed", "en route", "airborne"):
-            return "Летит"
-        return None
-
-    @property
     def route(self):
         """"Нижний Новгород-Анталья (GOJ-AYT)"."""
         if self.kind == "arr":
@@ -179,8 +170,6 @@ def parse_board(source, reference=None):
         if scheduled is None:
             continue  # строка без времени — не рейс
         expected = parse_board_datetime(exp_date, exp_time, reference)
-        if match.group("kind") == "arr" and expected is None:
-            continue
         if expected is None:
             expected = scheduled
 

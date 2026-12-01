@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -68,23 +69,19 @@ class TestDelayScenario(MonitorTestCase):
 
     SCHEDULED = SEPT(9, 20, 50)
 
-    def test_arrival_window_crosses_midnight_and_requires_status(self):
-        now = SEPT(10, 1, 0)
-        monitor_module.now_utc = lambda: now
-        rows = []
-        for uid, (status, minutes) in enumerate((
-                ("Прибыл", -121), ("Прибыл", -120), ("Прибыл", 1),
-                ("Ожидается", 20), ("Вылетел", 30), ("Отменён", 15))):
-            row = make_row(now, now + timedelta(minutes=minutes), status, uid=str(uid))
-            row.kind = "arr"
-            rows.append(row)
-        self.monitor._arrival_pages = {now.date(): (now, rows)}
-        self.assertEqual([(r.site_uid, r.arrival_state) for r in self.monitor.visible_arrivals()],
-                         [("1", "Сел"), ("4", "Летит")])
-
     def setUp(self):
         super().setUp()
         self.db.add_chat("100500", "тест")
+
+    def test_outbound_window_starts_at_landing(self):
+        landed = SEPT(10, 0, 30)
+        row = make_row(SEPT(9, 20, 0), SEPT(9, 20, 15), "Вылетел")
+        self.db.upsert_flight(row)
+        self.db.record_tracking(row.leg_key, landed, "Сел", landed)
+        with patch("strigino.db.now_utc", return_value=landed + timedelta(hours=2)):
+            self.assertEqual(self.db.tracked_outbound()[0]["leg_key"], row.leg_key)
+        with patch("strigino.db.now_utc", return_value=landed + timedelta(hours=2, seconds=1)):
+            self.assertEqual(self.db.tracked_outbound(), [])
 
     def test_first_poll_is_silent(self):
         """Первый запуск наполняет базу, но не рассылает историю задержек."""
