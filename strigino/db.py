@@ -68,6 +68,13 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 
 CREATE INDEX IF NOT EXISTS idx_messages_pending ON messages(sent_utc, id);
+CREATE INDEX IF NOT EXISTS idx_messages_chat_sent ON messages(chat_id, sent_utc);
+
+CREATE TABLE IF NOT EXISTS preferences (
+    chat_id TEXT PRIMARY KEY,
+    delay_threshold INTEGER,
+    delivery_period INTEGER
+);
 
 CREATE TABLE IF NOT EXISTS chats (
     chat_id    TEXT PRIMARY KEY,
@@ -154,10 +161,32 @@ class Database:
             return cursor.rowcount == 1
 
     def deactivate_chat(self, chat_id):
-        with self.lock:
+        with self.lock, self.conn:
+            self.conn.execute("BEGIN IMMEDIATE")
             self.conn.execute(
                 "UPDATE chats SET active = 0, deactivated_utc = ? WHERE chat_id = ? AND active = 1",
                 (iso(now_utc()), str(chat_id)))
+            self.conn.execute("DELETE FROM messages WHERE chat_id = ? AND sent_utc IS NULL",
+                              (str(chat_id),))
+
+    def preference(self, chat_id, field, default, value=None):
+        if field not in ("delivery_period", "delay_threshold"):
+            raise ValueError(field)
+        with self.lock:
+            if value is not None:
+                self.conn.execute(
+                    f"INSERT INTO preferences(chat_id, {field}) VALUES (?,?) "
+                    f"ON CONFLICT(chat_id) DO UPDATE SET {field}=excluded.{field}",
+                    (str(chat_id), value))
+            row = self.conn.execute(f"SELECT {field} FROM preferences WHERE chat_id=?",
+                                    (str(chat_id),)).fetchone()
+            return row[0] if row and row[0] is not None else default
+
+    def alert_targets(self, minutes, default_matches):
+        return [row[0] for row in self.conn.execute(
+            "SELECT c.chat_id FROM chats c LEFT JOIN preferences p USING(chat_id) "
+            "WHERE c.active=1 AND COALESCE(p.delay_threshold <= ?, ?)",
+            (minutes, default_matches))]
 
     def active_chats(self):
         return [row["chat_id"] for row in
@@ -276,8 +305,13 @@ class Database:
 
     def pending_messages(self, limit=20, max_attempts=10):
         return self.conn.execute(
-            "SELECT * FROM messages WHERE sent_utc IS NULL AND attempts < ?"
-            " ORDER BY id LIMIT ?", (max_attempts, limit)).fetchall()
+            "SELECT m.* FROM messages m JOIN chats c USING(chat_id) "
+            "LEFT JOIN preferences p USING(chat_id) WHERE c.active=1 "
+            "AND m.sent_utc IS NULL AND m.attempts < ? "
+            "AND NOT EXISTS (SELECT 1 FROM messages s WHERE s.chat_id=m.chat_id "
+            "AND s.sent_utc > strftime('%Y-%m-%dT%H:%M:%S+00:00', ?, "
+            "printf('-%d minutes', COALESCE(p.delivery_period,5)))) "
+            "ORDER BY m.id LIMIT ?", (max_attempts, iso(now_utc()), limit)).fetchall()
 
     def mark_sent(self, message_id):
         with self.lock:

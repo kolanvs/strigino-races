@@ -124,7 +124,7 @@ class Monitor:
             self.db.upsert_flight(row, observed_at=detected)
             # Рейс может появиться на табло уже с объявленной задержкой.
             if (not row.is_departed and not row.is_cancelled
-                    and row.delay_minutes >= self.threshold):
+                    and row.delay_minutes >= min(5, self.threshold)):
                 self._record_delay(row, None, detected, seeding, result)
             return
 
@@ -135,7 +135,7 @@ class Monitor:
         # 1. Новое объявленное время вылета у ещё не улетевшего рейса.
         if (not row.is_departed and not row.is_cancelled
                 and row.expected > previous_expected
-                and row.delay_minutes >= self.threshold):
+                and row.delay_minutes >= min(5, self.threshold)):
             self._record_delay(row, previous_expected, detected, seeding, result)
 
         self.db.upsert_flight(row, observed_at=detected)
@@ -144,11 +144,14 @@ class Monitor:
         # 2. Рейс вылетел.
         if row.is_departed and not was_departed and not previous["departed_notified"]:
             delays = self.db.delays_for(row.leg_key)
-            if delays or row.delay_minutes >= self.departed_threshold:
+            peak = max((d["delay_minutes"] for d in delays), default=0)
+            targets = self.db.alert_targets(max(peak, row.delay_minutes),
+                                           peak >= self.threshold or row.delay_minutes >= self.departed_threshold)
+            if targets:
                 if not seeding:
                     self.db.enqueue(notify.departure_message(
                         flight, delays, self.config.include_flight_number,
-                        self.config.show_total_delay))
+                        self.config.show_total_delay), targets)
                     result["departures"] += 1
             self.db.mark_departure_notified(row.leg_key)
 
@@ -183,7 +186,8 @@ class Monitor:
         delays = self.db.delays_for(row.leg_key)
         self.db.enqueue(notify.delay_message(
             flight, delays, self.config.include_flight_number,
-            self.config.show_total_delay))
+            self.config.show_total_delay), self.db.alert_targets(
+                row.delay_minutes, row.delay_minutes >= self.threshold))
 
     # -- ежедневная чистка ------------------------------------------------
 

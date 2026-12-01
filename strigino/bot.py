@@ -16,6 +16,11 @@ log = logging.getLogger("strigino.bot")
 
 MIN_INTERVAL = 2
 MAX_INTERVAL = 30
+CHOICES = (5, 10, 15, 30, 60)
+PERSONAL = {
+    "/period": ("delivery_period", "🕒 Период уведомлений"),
+    "/mythreshold": ("delay_threshold", "⏳ Мой порог задержки"),
+}
 
 BUTTON_LABELS = {
     "/flights": "✈️ Табло вылетов",
@@ -25,8 +30,18 @@ BUTTON_LABELS = {
     "/inactive_users": "🔕 Неактивные",
     "/threshold": "🔔 Порог задержки",
     "/help": "❓ Справка",
+    "/stop": "🔕 Отключить оповещения",
 }
+BUTTON_LABELS.update({cmd: label for cmd, (_, label) in PERSONAL.items()})
 BUTTON_COMMANDS = {label: command for command, label in BUTTON_LABELS.items()}
+def choice_label(command, minutes):
+    icon = PERSONAL[command][1].split()[0]
+    return icon + (" 1 час" if minutes == 60 else f" {minutes} мин")
+
+
+for cmd in PERSONAL:
+    for minutes in CHOICES:
+        BUTTON_COMMANDS[choice_label(cmd, minutes)] = f"{cmd} {minutes}"
 BUTTON_COMMANDS["👥 Пользователи"] = "/users"  # ранее отправленная клавиатура
 
 _NUMBER_RE = re.compile(r"^\s*(\d{1,3})\s*$")
@@ -68,7 +83,13 @@ class BotHandler:
             rows = [["/flights", "/status"], ["/users", "/inactive_users"], ["/threshold", "/help"]]
         else:
             rows = [["/flights", "/help"]]
+        rows.extend([list(PERSONAL), ["/stop"]])
         keyboard = [[BUTTON_LABELS[command] for command in row] for row in rows]
+        text = message.get("text", "").strip()
+        command = BUTTON_COMMANDS.get(text, text).lower().split("@")[0]
+        if command in PERSONAL:
+            choices = [choice_label(command, n) for n in CHOICES]
+            keyboard = [choices[:3], choices[3:], [BUTTON_LABELS["/help"]]]
         return {"keyboard": keyboard, "resize_keyboard": True}
 
     # -- обработка -------------------------------------------------------
@@ -100,6 +121,18 @@ class BotHandler:
         private = known_user and chat.get("type") == "private" and chat_id == user_id
         admin = self._private_admin(message)
         help_text = notify.HELP_TEXT + (notify.ADMIN_HELP if admin else "")
+
+        if private and command in PERSONAL:
+            field, label = PERSONAL[command]
+            parts = text.split()
+            default = 5 if command == "/period" else self.monitor.threshold
+            if len(parts) == 1:
+                current = self.db.preference(chat_id, field, default)
+                return chat_id, f"{label} · сейчас {current} мин. Выберите значение."
+            if len(parts) != 2 or parts[1] not in {str(n) for n in CHOICES}:
+                return chat_id, "Доступные значения: 5, 10, 15, 30 или 60 минут."
+            value = self.db.preference(chat_id, field, default, int(parts[1]))
+            return chat_id, f"{label}: {value} мин. Настройка сохранена."
 
         if command == "/myid" and private:
             return chat_id, "Ваш Telegram ID: <code>%d</code>" % user_id

@@ -53,7 +53,9 @@ class Application:
             return 0
 
         sent = 0
-        for message in self.db.pending_messages():
+        for message in self.db.pending_messages(limit=-1):
+            if message["chat_id"] not in self.db.active_chats():
+                continue
             try:
                 self.client.send_message(message["chat_id"], message["text"])
                 self.db.mark_sent(message["id"])
@@ -97,6 +99,11 @@ class Application:
                     return
                 waited += step
                 interval = max(1, self.monitor.interval_minutes) * 60
+                if waited % 60 == 0 and waited < interval:
+                    try:
+                        self.flush_queue()
+                    except Exception:
+                        log.exception("сбой доставки уведомлений")
 
     def run_bot(self):
         if self.client is None:

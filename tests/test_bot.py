@@ -171,11 +171,12 @@ class TestBotHandler(unittest.TestCase):
         self.assertNotIn("<code>1</code>", self.reply("/inactive_users"))
 
     def test_keyboard_visibility(self):
-        public = [["✈️ Табло вылетов", "❓ Справка"]]
+        settings = [["🕒 Период уведомлений", "⏳ Мой порог задержки"], ["🔕 Отключить оповещения"]]
+        public = [["✈️ Табло вылетов", "❓ Справка"]] + settings
         admin_first = ["✈️ Табло вылетов", "📊 Статус бота"]
         admin_row = ["👥 Активные", "🔕 Неактивные"]
         self.assertEqual(self.handler.reply_keyboard(message("/help"))["keyboard"],
-                         [admin_first, admin_row, ["🔔 Порог задержки", "❓ Справка"]])
+                         [admin_first, admin_row, ["🔔 Порог задержки", "❓ Справка"]] + settings)
         self.assertEqual(self.handler.reply_keyboard(message("/help", 999))["keyboard"], public)
         for label in admin_row:
             self.assertEqual(self.reply(label, 999), self.reply("?", 999))
@@ -185,6 +186,25 @@ class TestBotHandler(unittest.TestCase):
         group = message("/start")
         group["message"]["chat"].update(id=-5, type="group")
         self.assertIsNone(self.handler.reply_keyboard(group))
+
+    def test_personal_delivery(self):
+        for chat in (111, 222):
+            self.reply("/start", chat)
+        self.reply("⏳ 30 мин", 111)
+        self.reply("🕒 1 час", 111)
+        self.assertEqual(self.db.alert_targets(15, True), ["222"])
+        self.assertEqual(set(self.db.alert_targets(30, True)), {"111", "222"})
+        with patch("strigino.db.now_utc", return_value=datetime(2026, 12, 1, 8, tzinfo=timezone.utc)):
+            self.db.enqueue("first")
+            for row in self.db.pending_messages():
+                self.db.mark_sent(row["id"])
+            self.db.enqueue("next")
+        with patch("strigino.db.now_utc", return_value=datetime(2026, 12, 1, 8, 5, tzinfo=timezone.utc)):
+            self.assertEqual([r["chat_id"] for r in self.db.pending_messages()], ["222"])
+        with patch("strigino.db.now_utc", return_value=datetime(2026, 12, 1, 9, tzinfo=timezone.utc)):
+            self.assertEqual(len(self.db.pending_messages()), 2)
+            self.reply("🔕 Отключить оповещения", 111)
+            self.assertEqual([r["chat_id"] for r in self.db.pending_messages()], ["222"])
 
     def test_subscription_dates(self):
         def at(hour):
