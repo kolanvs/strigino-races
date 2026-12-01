@@ -179,8 +179,9 @@ class BotHandler:
         if command == "/flights":
             self.db.add_chat(chat_id, title)
             rows = self.db.active_flights()
-            return chat_id, notify.flights_message(
-                rows[:20], self.config.include_flight_number)
+            departures = notify.flights_message(rows[:20], self.config.include_flight_number)
+            arrivals = notify.arrivals_message(self.monitor.visible_arrivals(), self.config.include_flight_number)
+            return chat_id, departures + arrivals
 
         if admin and command == "/threshold":
             return chat_id, self._set_threshold(text)

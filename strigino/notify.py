@@ -141,6 +141,16 @@ def cancelled_message(flight, include_flight_number=True):
     return "\n".join(lines)
 
 
+def arrivals_message(rows, include_flight_number=True):
+    if not rows:
+        return ""
+    lines = ["", "", "<b>Прилёты в Стригино</b>"]
+    for row in rows:
+        number = escape(row.flight_no) + " · " if include_flight_number and row.flight_no else ""
+        lines.append(f"{fmt_ru(row.expected)} · {number}{escape(row.dest_name)} → Стригино · <b>{row.arrival_state}</b>")
+    return "\n".join(lines)
+
+
 def flights_message(rows, include_flight_number=True):
     """Ответ на /flights — ближайшие вылеты, сгруппированные по дням.
 

@@ -68,6 +68,20 @@ class TestDelayScenario(MonitorTestCase):
 
     SCHEDULED = SEPT(9, 20, 50)
 
+    def test_arrival_window_crosses_midnight_and_requires_status(self):
+        now = SEPT(10, 1, 0)
+        monitor_module.now_utc = lambda: now
+        rows = []
+        for uid, (status, minutes) in enumerate((
+                ("Прибыл", -121), ("Прибыл", -120), ("Прибыл", 1),
+                ("Ожидается", 20), ("Вылетел", 30), ("Отменён", 15))):
+            row = make_row(now, now + timedelta(minutes=minutes), status, uid=str(uid))
+            row.kind = "arr"
+            rows.append(row)
+        self.monitor._arrival_pages = {now.date(): (now, rows)}
+        self.assertEqual([(r.site_uid, r.arrival_state) for r in self.monitor.visible_arrivals()],
+                         [("1", "Сел"), ("4", "Летит")])
+
     def setUp(self):
         super().setUp()
         self.db.add_chat("100500", "тест")
