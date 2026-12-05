@@ -283,8 +283,10 @@ class Database:
         return self.conn.execute(
             "SELECT f.*, t.state, t.landed FROM flights f JOIN outbound_tracking t USING(leg_key) "
             "WHERE departed=1 AND cancelled=0 AND ((landed BETWEEN ? AND ?) "
-            "OR (state='Летит' AND checked >= ?)) ORDER BY expected_utc DESC",
-            (iso(now - timedelta(hours=2)), iso(now), iso(now - timedelta(hours=1)))).fetchall()
+            "OR (state='Летит' AND checked >= ? AND (dest_iata IS NOT 'SVX' OR expected_utc > ?))) "
+            "ORDER BY expected_utc DESC",
+            (iso(now - timedelta(hours=2)), iso(now), iso(now - timedelta(hours=1)),
+             iso(now - timedelta(hours=3)))).fetchall()
 
     def active_flights(self):
         """Рейсы, которые ещё не улетели и не отменены."""

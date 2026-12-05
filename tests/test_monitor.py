@@ -83,6 +83,16 @@ class TestDelayScenario(MonitorTestCase):
         with patch("strigino.db.now_utc", return_value=landed + timedelta(hours=2, seconds=1)):
             self.assertEqual(self.db.tracked_outbound(), [])
 
+    def test_svx_active_status_expires_even_after_fresh_check(self):
+        departure = SEPT(5, 0, 20)
+        row = make_row(departure, departure, "Вылетел", dest_iata="SVX")
+        self.db.upsert_flight(row)
+        self.db.record_tracking(row.leg_key, SEPT(5, 3, 19), "Летит", None)
+        with patch("strigino.db.now_utc", return_value=SEPT(5, 3, 19)):
+            self.assertEqual(len(self.db.tracked_outbound()), 1)
+        with patch("strigino.db.now_utc", return_value=SEPT(5, 3, 20)):
+            self.assertEqual(self.db.tracked_outbound(), [])
+
     def test_first_poll_is_silent(self):
         """Первый запуск наполняет базу, но не рассылает историю задержек."""
         self.poll_at(SEPT(9, 19, 0),
