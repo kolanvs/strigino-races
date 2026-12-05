@@ -156,6 +156,25 @@ class TestDelayScenario(MonitorTestCase):
         self.assertEqual(len(self.messages()), 5)
 
 
+class TestArrivalNotifications(MonitorTestCase):
+    def test_origin_and_arrival_delays_use_personal_threshold_once(self):
+        row = make_row(SEPT(5, 22, 10), SEPT(5, 22, 10))
+        row.kind = "arr"
+        for chat, threshold in (("100", 15), ("200", 30)):
+            self.db.add_chat(chat, chat)
+            self.db.preference(chat, "delay_threshold", 5, threshold)
+        self.poll_at(SEPT(5, 18, 0), [row])
+        row.expected += timedelta(minutes=15)
+        row.origin_delay = ("18:00", "18:30", 30, "вылетел")
+        self.poll_at(SEPT(5, 18, 35), [row])
+        self.poll_at(SEPT(5, 18, 40), [row])
+        messages = self.db.conn.execute("SELECT chat_id, text FROM messages").fetchall()
+        self.assertCountEqual([(m["chat_id"], m["text"].splitlines()[0]) for m in messages],
+                              [("100", "⚠️ <b>Задерживается прилёт рейса ZF-443</b>"),
+                               ("100", "⚠️ <b>Задержка вылета рейса ZF-443</b>"),
+                               ("200", "⚠️ <b>Задержка вылета рейса ZF-443</b>")])
+
+
 class TestNotificationRules(MonitorTestCase):
     def setUp(self):
         super().setUp()

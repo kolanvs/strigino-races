@@ -7,7 +7,7 @@ from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from strigino.board import merge_codeshares, parse_board
+from strigino.board import merge_codeshares, parse_board, parse_origin_times
 from strigino.timeutil import MSK
 
 FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
@@ -25,6 +25,16 @@ def departures(name):
 
 
 class TestParsing(unittest.TestCase):
+    def test_arrival_detail_separates_origin_and_destination(self):
+        detail = ('<div class="flight-item__time ">23:40</div>'
+                  '<div class="flight-item-text">вылетел в 00:10<br>05 декабря</div>'
+                  '<div class="flight-item-connection"></div>'
+                  '<div class="flight-item__time ">05:15</div>')
+        self.assertEqual(parse_origin_times(detail),
+                         ("23:40", "00:10", ("23:40", "00:10", 30, "вылетел")))
+        self.assertEqual(parse_origin_times(detail[detail.index('<div class="flight-item-connection'):]),
+                         (None, None, ()))
+
     def test_today_row_count(self):
         self.assertEqual(len(load("board_today.html")), 17)
 

@@ -74,6 +74,29 @@ def delay(new_expected, detected, minutes):
 D = lambda day, hour, minute: datetime(2026, 9, day, hour, minute, tzinfo=MSK)
 
 
+class TestArrivalsBoard(unittest.TestCase):
+    def setUp(self):
+        self.row = flight("Новосибирск", "OVB", "S7-7053", "arr",
+                          scheduled=D(5, 22, 10), expected=D(5, 22, 10))
+        self.row.update(origin_planned="22:20", origin_time="22:20")
+
+    def line(self):
+        return notify.flights_message([self.row], arrivals=True).splitlines()[-1]
+
+    def test_novosibirsk_clocks_and_direction(self):
+        self.assertEqual(self.line(), "18:20 (22:20 мест.)→22:10 · S7-7053 ← Новосибирск")
+
+    def test_revised_pair_crosses_local_midnight(self):
+        self.row.update(origin_time="00:20", expected_utc=iso(D(5, 23, 10)))
+        self.assertTrue(self.line().endswith("⚠️ <b>20:20 (00:20 мест.)→23:10</b> (+1 ч)"))
+
+    def test_unknown_origin_time_or_zone(self):
+        self.row.update(origin_planned=None, origin_time=None)
+        self.assertTrue(self.line().startswith("—→22:10"))
+        self.row.update(origin_planned="22:20", origin_time="22:20", dest_iata="XYZ")
+        self.assertTrue(self.line().startswith("22:20 мест.→22:10"))
+
+
 class TestHtmlValidity(unittest.TestCase):
     def assertValidHtml(self, text):
         problems = check_html(text)
