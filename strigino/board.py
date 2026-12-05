@@ -117,6 +117,7 @@ class BoardRow:
     note: str
     href: str
     origin_delay: tuple = ()
+    origin_time: str = None
 
     @property
     def leg_key(self):
@@ -280,26 +281,33 @@ def fetch_board(timeout=30, retries=3, include_tomorrow=True, user_agent=USER_AG
         try:
             detail = fetch("https://ar-goj.ru" + row.href, timeout=timeout,
                            retries=1, user_agent=user_agent)
-            row.origin_delay = parse_origin_delay(detail)
+            row.origin_time, row.origin_delay = parse_origin_times(detail)
         except BoardError:
             continue
     return merged
 
 
-def parse_origin_delay(detail):
+def parse_origin_times(detail):
     """Время в первом блоке маршрута местное для аэропорта отправления."""
     origin = detail.split('class="flight-item-connection', 1)[0]
-    match = re.search(
-        r'flight-item__time[^"]*"[^>]*>\s*(\d\d:\d\d)\s*</div>.*?'
-        r'flight-item-text">\s*(вылетел|ожидается|задержан)\s+(?:в\s+|до\s+)?(\d\d:\d\d)',
-        origin, re.I | re.S)
+    clock = re.search(r'flight-item__time[^"]*"[^>]*>\s*(\d\d:\d\d)\s*</div>', origin)
+    if not clock:
+        return None, ()
+    planned = clock[1]
+    description = origin[clock.end():]
+    date = re.search(r'<br\s*/?>\s*(\d{1,2}\s+[а-я]+)', description, re.I)
+    day = " " + date[1] if date else ""
+    match = re.search(r'flight-item-text">\s*(вылетел|ожидается|задержан)\s+'
+                      r'(?:в\s+|до\s+)?(\d\d:\d\d)', description, re.I)
     if not match:
-        return ()
-    planned, status, revised = match.groups()
+        return planned + day + " (по расписанию)", ()
+    status, revised = match.groups()
+    label = "факт" if status.lower() == "вылетел" else "ожидается"
+    display = f"{revised}{day} ({label})"
     def minutes(clock):
         hours, minute = map(int, clock.split(":"))
         return hours * 60 + minute
     delay = minutes(revised) - minutes(planned)
     if delay < -12 * 60:
         delay += 24 * 60
-    return (planned, revised, delay, status.lower()) if delay > 0 else ()
+    return display, ((planned, revised, delay, status.lower()) if delay > 0 else ())

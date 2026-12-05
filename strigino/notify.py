@@ -163,6 +163,8 @@ def flights_message(rows, include_flight_number=True, arrivals=False):
         return heading + "\n\nНа табло нет предстоящих рейсов."
 
     lines = [heading]
+    if arrivals:
+        lines.append('Вылет — местное время, прилёт — московское.')
     current_day = None
 
     for row in rows:
@@ -182,7 +184,7 @@ def flights_message(rows, include_flight_number=True, arrivals=False):
             if (include_flight_number and parts["number"]) else parts["target"]
 
         if arrivals:
-            title = (parts["number"] + " · " if include_flight_number else "") + parts["origin"] + " → " + parts["target"]
+            title = (parts["number"] + " · " if include_flight_number else "") + parts["origin"]
 
         minutes = int((expected - scheduled).total_seconds() // 60)
         if minutes > 0:
@@ -190,7 +192,14 @@ def flights_message(rows, include_flight_number=True, arrivals=False):
                 _time(expected, scheduled), human_minutes(minutes))
         else:
             mark = ""
-        lines.append("%s · %s%s" % (fmt_ru_time(scheduled), title, mark))
+        if arrivals:
+            lines.append(f"<b>{title}</b>")
+            departure = escape(row["origin_time"] or "нет данных")
+            lines.append(f"Вылет: {departure} · Прилёт: {fmt_ru_time(scheduled)}" +
+                         (f" по плану, ожидается <b>{_time(expected, scheduled)}</b> (+{human_minutes(minutes)})"
+                          if minutes > 0 else " по плану"))
+        else:
+            lines.append("%s · %s%s" % (fmt_ru_time(scheduled), title, mark))
 
     return "\n".join(lines)
 
