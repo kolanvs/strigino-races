@@ -77,6 +77,14 @@ def _flight_block(flight, icon, action, include_flight_number=True, suffix=""):
     return lines
 
 
+def origin_delay_message(flight, planned, revised, delay, status, include_flight_number):
+    lines = _flight_block(flight, "⚠️", "Задержка вылета рейса", include_flight_number)
+    label = "Вылетел" if status == "вылетел" else "Ожидаемый вылет"
+    lines.extend(["", f"По расписанию: {planned}", f"{label}: <b>{revised}</b>",
+                  f"Задержка: <b>{human_minutes(delay)}</b>", "Время аэропорта отправления."])
+    return "\n".join(lines)
+
+
 def delay_message(flight, delays, include_flight_number=True, show_total=True):
     """Оповещение о задержке. Повторная задержка добавляет историю."""
     current = delays[-1]
@@ -87,7 +95,8 @@ def delay_message(flight, delays, include_flight_number=True, show_total=True):
     detected = parse_iso(current["detected_utc"])
 
     suffix = " · задержка №%d" % len(delays) if previous else ""
-    lines = _flight_block(flight, "⚠️", "Задержан рейс",
+    action = "Задерживается прилёт рейса" if flight["kind"] == "arr" else "Задержан рейс"
+    lines = _flight_block(flight, "⚠️", action,
                           include_flight_number, suffix)
 
     lines.append("")
@@ -114,10 +123,12 @@ def departure_message(flight, delays, include_flight_number=True, show_total=Tru
     scheduled = parse_iso(flight["scheduled_utc"])
     actual = parse_iso(flight["expected_utc"])
 
-    lines = _flight_block(flight, "\U0001f6eb", "Вылетел рейс", include_flight_number)
+    arrival = flight["kind"] == "arr"
+    lines = _flight_block(flight, "🛬" if arrival else "🛫", "Прибыл рейс" if arrival else "Вылетел рейс", include_flight_number)
 
     lines.append("")
-    lines.append("Фактический вылет: <b>%s</b>" % fmt_ru(actual))
+    event = "Фактический прилёт" if arrival else "Фактический вылет"
+    lines.append(f"{event}: <b>{fmt_ru(actual)}</b>")
     if show_total:
         total = int((actual - scheduled).total_seconds() // 60)
         lines.append("Итоговая задержка: <b>%s</b>" % human_minutes(total))
@@ -141,16 +152,17 @@ def cancelled_message(flight, include_flight_number=True):
     return "\n".join(lines)
 
 
-def flights_message(rows, include_flight_number=True):
+def flights_message(rows, include_flight_number=True, arrivals=False):
     """Ответ на /flights — ближайшие вылеты, сгруппированные по дням.
 
     Дата выносится в заголовок группы, а не повторяется в каждой строке:
     в списке из двух десятков рейсов это половина текста.
     """
+    heading = "📋 <b>Ближайшие прилёты</b>" if arrivals else "📋 <b>Ближайшие вылеты</b>"
     if not rows:
-        return "\U0001f4cb <b>Ближайшие вылеты</b>\n\nНа табло нет предстоящих рейсов."
+        return heading + "\n\nНа табло нет предстоящих рейсов."
 
-    lines = ["\U0001f4cb <b>Ближайшие вылеты</b>"]
+    lines = [heading]
     current_day = None
 
     for row in rows:
@@ -168,6 +180,9 @@ def flights_message(rows, include_flight_number=True):
         # и тот же, а место на экране телефона не бесконечное.
         title = "%s → %s" % (parts["number"], parts["target"]) \
             if (include_flight_number and parts["number"]) else parts["target"]
+
+        if arrivals:
+            title = (parts["number"] + " · " if include_flight_number else "") + parts["origin"] + " → " + parts["target"]
 
         minutes = int((expected - scheduled).total_seconds() // 60)
         if minutes > 0:
@@ -207,6 +222,7 @@ HELP_TEXT = (
     "или когда задержанный рейс наконец вылетает.\n"
     "\n"
     "<b>Команды</b>\n"
+    "/arrivals — ближайшие прилёты и задержки\n"
     "/flights — ближайшие вылеты и задержки\n"
     "/myid — мой Telegram ID\n"
     "/help — эта справка\n"

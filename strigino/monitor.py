@@ -11,7 +11,7 @@ import logging
 from datetime import timedelta
 
 from . import notify
-from .board import BoardError, fetch_departures
+from .board import BoardError, fetch_board
 from .timeutil import iso, now_utc, parse_iso
 
 log = logging.getLogger("strigino.monitor")
@@ -64,7 +64,7 @@ class Monitor:
         Возвращает словарь со статистикой цикла.
         """
         try:
-            rows = fetch_departures(
+            rows = fetch_board(
                 timeout=self.config.http_timeout,
                 retries=self.config.http_retries,
                 include_tomorrow=self.config.include_tomorrow,
@@ -83,13 +83,25 @@ class Monitor:
         result = {"rows": len(rows), "delays": 0, "departures": 0,
                   "cancelled": 0, "new": 0, "suspect": 0, "seeding": seeding}
 
+        seed_arrivals = self.db.get_setting('arrivals_seeded') != '1'
         for row in rows:
             try:
-                self._process(row, seeding, result)
+                silent = seeding or (row.kind == "arr" and seed_arrivals)
+                self._process(row, silent, result)
+                if row.origin_delay:
+                    planned, revised, delay, status = row.origin_delay
+                    flight = self.db.get_flight(row.leg_key)
+                    if flight:
+                        text = notify.origin_delay_message(flight, planned, revised, delay, status,
+                                                           self.config.include_flight_number)
+                        targets = [] if silent else self.db.alert_targets(delay, delay >= self.threshold)
+                        self.db.record_origin_delay(row.leg_key, revised, text, targets)
             except Exception:  # один битый рейс не должен ронять цикл
                 log.exception("ошибка обработки рейса %s", row.leg_key)
 
         self._expire_stale_flights()
+        if any(row.kind == "arr" for row in rows):
+            self.db.set_setting("arrivals_seeded", "1")
         self.db.set_setting(SEEDED_KEY, "1")
         self.db.set_setting(LAST_POLL_KEY, iso(now_utc()))
         self.last_error = None

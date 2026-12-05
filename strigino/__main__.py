@@ -6,7 +6,7 @@ import sys
 
 from . import __version__, config as config_module, notify
 from .app import Application, setup_logging
-from .board import fetch_departures
+from .board import fetch_board
 from .db import Database
 from .monitor import Monitor
 from .telegram import TelegramClient, TelegramError
@@ -44,7 +44,7 @@ def cmd_poll(args):
 
 def cmd_board(args):
     """Показать табло как его видит парсер — без записи в базу."""
-    rows = fetch_departures(include_tomorrow=not args.today_only)
+    rows = fetch_board(include_tomorrow=not args.today_only)
     print("Рейсов: %d\n" % len(rows))
     for row in rows:
         delay = ""

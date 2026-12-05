@@ -116,6 +116,7 @@ class BoardRow:
     status: str
     note: str
     href: str
+    origin_delay: tuple = ()
 
     @property
     def leg_key(self):
@@ -139,7 +140,8 @@ class BoardRow:
     @property
     def is_departed(self):
         status = self.status.lower()
-        return any(word in status for word in ("вылетел", "departed", "прибыл", "arrived"))
+        words = ("прибыл", "arrived", "приземлился") if self.kind == "arr" else ("вылетел", "departed")
+        return any(word in status for word in words)
 
     @property
     def is_cancelled(self):
@@ -247,16 +249,16 @@ def fetch(url=BASE_URL, params=None, timeout=30, retries=3, user_agent=USER_AGEN
     raise BoardError("не удалось загрузить %s: %s" % (url, last_error))
 
 
-def fetch_departures(timeout=30, retries=3, include_tomorrow=True, user_agent=USER_AGENT):
+def fetch_board(timeout=30, retries=3, include_tomorrow=True, user_agent=USER_AGENT):
     """Текущее табло вылетов (со вчерашними и, опционально, завтрашними рейсами).
 
     ready=yes оставляет на табло уже вылетевшие рейсы. Без него вылет
     выглядел бы как исчезновение строки, и событие "вылетел с задержкой"
     поймать было бы нельзя.
     """
-    pages = [{"ready": "yes"}]
+    pages = [{"ready": "yes"}, {"ready": "yes", "type": "arr"}]
     if include_tomorrow:
-        pages.append({"ready": "yes", "date": "tomorrow"})
+        pages.extend(dict(page, date="tomorrow") for page in pages[:])
 
     rows = []
     errors = []
@@ -264,10 +266,40 @@ def fetch_departures(timeout=30, retries=3, include_tomorrow=True, user_agent=US
         try:
             source = fetch(params=params, timeout=timeout, retries=retries,
                            user_agent=user_agent)
-            rows.extend(parse_board(source))
+            kind = params.get("type", "dep")
+            rows.extend(row for row in parse_board(source) if row.kind == kind)
         except BoardError as exc:
             errors.append(str(exc))
     if errors and not rows:
         raise BoardError("; ".join(errors))
 
-    return merge_codeshares([row for row in rows if row.kind == "dep"])
+    merged = merge_codeshares(rows)
+    for row in merged:
+        if row.kind != "arr" or row.is_cancelled:
+            continue
+        try:
+            detail = fetch("https://ar-goj.ru" + row.href, timeout=timeout,
+                           retries=1, user_agent=user_agent)
+            row.origin_delay = parse_origin_delay(detail)
+        except BoardError:
+            continue
+    return merged
+
+
+def parse_origin_delay(detail):
+    """Время в первом блоке маршрута местное для аэропорта отправления."""
+    origin = detail.split('class="flight-item-connection', 1)[0]
+    match = re.search(
+        r'flight-item__time[^"]*"[^>]*>\s*(\d\d:\d\d)\s*</div>.*?'
+        r'flight-item-text">\s*(вылетел|ожидается|задержан)\s+(?:в\s+|до\s+)?(\d\d:\d\d)',
+        origin, re.I | re.S)
+    if not match:
+        return ()
+    planned, status, revised = match.groups()
+    def minutes(clock):
+        hours, minute = map(int, clock.split(":"))
+        return hours * 60 + minute
+    delay = minutes(revised) - minutes(planned)
+    if delay < -12 * 60:
+        delay += 24 * 60
+    return (planned, revised, delay, status.lower()) if delay > 0 else ()

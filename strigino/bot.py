@@ -23,6 +23,7 @@ PERSONAL = {
 }
 
 BUTTON_LABELS = {
+    "/arrivals": "🛬 Табло прилётов",
     "/flights": "✈️ Табло вылетов",
     "/status": "📊 Статус бота",
     "/intervals": "⏱ Интервалы",
@@ -92,7 +93,7 @@ class BotHandler:
         else:
             rows = [["/flights", "/help"]]
         subscription_command = "/stop" if self.db.is_chat_active(chat["id"]) else "/start"
-        rows.extend([list(PERSONAL), [subscription_command]])
+        rows.extend([["/arrivals"], list(PERSONAL), [subscription_command]])
         keyboard = [[BUTTON_LABELS[command] for command in row] for row in rows]
         text = message.get("text", "").strip()
         command = BUTTON_COMMANDS.get(text, text).lower().split("@")[0]
@@ -176,11 +177,12 @@ class BotHandler:
                 self.monitor.last_error,
             )
 
-        if command == "/flights":
+        if command in ("/flights", "/arrivals"):
             self.db.add_chat(chat_id, title)
-            rows = self.db.active_flights()
+            arrivals = command == "/arrivals"
+            rows = self.db.active_flights("arr" if arrivals else "dep")
             return chat_id, notify.flights_message(
-                rows[:20], self.config.include_flight_number)
+                rows[:20], self.config.include_flight_number, arrivals)
 
         if admin and command == "/threshold":
             return chat_id, self._set_threshold(text)

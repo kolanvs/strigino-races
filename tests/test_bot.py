@@ -188,7 +188,7 @@ class TestBotHandler(unittest.TestCase):
         self.assertNotIn("<code>1</code>", self.reply("/inactive_users"))
 
     def test_keyboard_visibility(self):
-        settings = [["🕒 Период уведомлений", "⏳ Мой порог задержки"], ["🔔 Включить оповещения"]]
+        settings = [["🛬 Табло прилётов"], ["🕒 Период уведомлений", "⏳ Мой порог задержки"], ["🔔 Включить оповещения"]]
         public = [["✈️ Табло вылетов", "❓ Справка"]] + settings
         admin_first = ["✈️ Табло вылетов", "📊 Статус бота"]
         admin_row = ["👥 Активные", "🔕 Неактивные"]

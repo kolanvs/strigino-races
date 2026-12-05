@@ -44,6 +44,11 @@ CREATE TABLE IF NOT EXISTS flights (
 
 CREATE INDEX IF NOT EXISTS idx_flights_scheduled ON flights(scheduled_utc);
 
+CREATE TABLE IF NOT EXISTS origin_delays (
+    leg_key TEXT REFERENCES flights(leg_key) ON DELETE CASCADE,
+    revised TEXT, PRIMARY KEY (leg_key, revised)
+);
+
 CREATE TABLE IF NOT EXISTS delays (
     id                    INTEGER PRIMARY KEY AUTOINCREMENT,
     leg_key               TEXT NOT NULL REFERENCES flights(leg_key) ON DELETE CASCADE,
@@ -260,11 +265,19 @@ class Database:
             self.conn.execute(
                 "UPDATE flights SET departed_notified = 1 WHERE leg_key = ?", (leg_key,))
 
-    def active_flights(self):
+    def record_origin_delay(self, key, revised, text, targets):
+        with self.lock, self.conn:
+            self.conn.execute("BEGIN IMMEDIATE")
+            inserted = self.conn.execute("INSERT OR IGNORE INTO origin_delays VALUES (?, ?)",
+                                         (key, revised))
+            if inserted.rowcount:
+                self.enqueue(text, targets)
+
+    def active_flights(self, kind='dep'):
         """Рейсы, которые ещё не улетели и не отменены."""
         return self.conn.execute(
-            "SELECT * FROM flights WHERE departed = 0 AND cancelled = 0"
-            " ORDER BY expected_utc").fetchall()
+            "SELECT * FROM flights WHERE kind = ? AND departed = 0 AND cancelled = 0"
+            " ORDER BY expected_utc", (kind,)).fetchall()
 
     def delete_stale_flights(self, cutoff):
         with self.lock:

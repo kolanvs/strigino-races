@@ -40,11 +40,11 @@ class MonitorTestCase(unittest.TestCase):
         self.config.min_delay_minutes = 1
         self.monitor = Monitor(self.db, self.config)
 
-        self._real_fetch = monitor_module.fetch_departures
+        self._real_fetch = monitor_module.fetch_board
         self._real_now = monitor_module.now_utc
 
     def tearDown(self):
-        monitor_module.fetch_departures = self._real_fetch
+        monitor_module.fetch_board = self._real_fetch
         monitor_module.now_utc = self._real_now
         self.db.close()
         for suffix in ("", "-wal", "-shm"):
@@ -55,7 +55,7 @@ class MonitorTestCase(unittest.TestCase):
 
     def poll_at(self, moment, rows):
         """Прогнать один цикл, зафиксировав "текущее" время."""
-        monitor_module.fetch_departures = lambda **kwargs: list(rows)
+        monitor_module.fetch_board = lambda **kwargs: list(rows)
         monitor_module.now_utc = lambda: moment
         return self.monitor.poll()
 
@@ -250,7 +250,7 @@ class TestNotificationRules(MonitorTestCase):
         def boom(**kwargs):
             raise monitor_module.BoardError("сеть недоступна")
 
-        monitor_module.fetch_departures = boom
+        monitor_module.fetch_board = boom
         result = self.monitor.poll()
         self.assertIn("error", result)
         self.assertIsNotNone(self.db.get_flight("dep-6060990-AYT"))
@@ -377,7 +377,7 @@ class TestCleanup(MonitorTestCase):
         monitor_module.now_utc = lambda: later + timedelta(hours=12)
         def offline(**kwargs):
             raise monitor_module.BoardError("offline")
-        monitor_module.fetch_departures = offline
+        monitor_module.fetch_board = offline
         self.monitor.poll()
         self.assertIsNone(self.db.get_flight(rows[0].leg_key))
         self.assertEqual(self.db.stats()["flights"], 2)
