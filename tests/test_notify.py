@@ -81,20 +81,20 @@ class TestArrivalsBoard(unittest.TestCase):
         self.row.update(origin_planned="22:20", origin_time="22:20")
 
     def line(self):
-        return notify.flights_message([self.row], arrivals=True).splitlines()[-1]
+        return notify.flights_message([self.row], arrivals=True)
 
     def test_novosibirsk_clocks_and_direction(self):
-        self.assertEqual(self.line(), "18:20 (22:20 мест.)→22:10 · S7-7053 ← Новосибирск")
+        self.assertIn("18:20→22:10  Новосибирск\n  S7-7053 · 22:20 мест.", self.line())
 
     def test_revised_pair_crosses_local_midnight(self):
         self.row.update(origin_time="00:20", expected_utc=iso(D(5, 23, 10)))
-        self.assertTrue(self.line().endswith("⚠️ <b>20:20 (00:20 мест.)→23:10</b> (+1 ч)"))
+        self.assertIn("⚠️ 20:20 (00:20 мест.)→23:10 (+1 ч)", self.line())
 
     def test_unknown_origin_time_or_zone(self):
         self.row.update(origin_planned=None, origin_time=None)
-        self.assertTrue(self.line().startswith("—→22:10"))
+        self.assertIn("—→22:10", self.line())
         self.row.update(origin_planned="22:20", origin_time="22:20", dest_iata="XYZ")
-        self.assertTrue(self.line().startswith("22:20 мест.→22:10"))
+        self.assertIn("22:20 мест.→22:10", self.line())
 
 
 class TestHtmlValidity(unittest.TestCase):
@@ -168,7 +168,7 @@ class TestFormatting(unittest.TestCase):
 
         self.assertEqual(text.count("<b>9 сентября</b>"), 1)
         self.assertEqual(text.count("<b>10 сентября</b>"), 1)
-        self.assertIn("17:15 · N4-440 → Сочи", text)
+        self.assertIn("17:15  Сочи\n  N4-440", text)
         # Пункт отправления у всех строк один и тот же — в списке его нет.
         self.assertNotIn("Нижний Новгород", text)
 
@@ -177,7 +177,7 @@ class TestFormatting(unittest.TestCase):
                        scheduled=D(9, 14, 55), expected=D(9, 15, 30))]
         text = notify.flights_message(rows)
         self.assertIn("⚠️", text)
-        self.assertIn("<b>15:30</b>", text)
+        self.assertIn("⚠️ 15:30", text)
         self.assertIn("(+35 мин)", text)
 
     def test_city_with_hyphen_survives(self):

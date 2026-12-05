@@ -207,37 +207,44 @@ def flights_message(rows, include_flight_number=True, arrivals=False):
         expected = parse_iso(row["expected_utc"])
         day = to_msk(scheduled).date()
 
+        width = 11 if arrivals else 5
         if day != current_day:
+            if current_day is not None:
+                lines[-1] += "</pre>"
             current_day = day
-            lines.append("")
-            lines.append("<b>%s</b>" % fmt_ru_date(scheduled))
+            lines.extend(["", "<b>%s</b>" % fmt_ru_date(scheduled)])
+            label = "Время" if arrivals else "План"
+            city_label = "Откуда" if arrivals else "Куда"
+            lines.append(f"<pre>{label:<{width}}  {city_label}")
 
         parts = _parts(row)
-        minutes = int((expected - scheduled).total_seconds() // 60)
+        planned_time = fmt_ru_time(scheduled)
+        updated_time = _time(expected, scheduled)
+        changed = expected != scheduled
+        details = []
+        if include_flight_number and parts["number"]:
+            details.append(parts["number"])
+        city = parts["origin"] if arrivals else parts["target"]
         if arrivals:
             origin = row["origin_time"] or ""
             current = origin.split()[0] if origin else "—"
             planned = row["origin_planned"] or (current if "(по расписанию)" in origin else "—")
-            title = parts["origin"]
-            if include_flight_number and parts["number"]:
-                title = f'{parts["number"]} ← {title}'
             airport = row["dest_iata"]
-            line = f"{_origin_clock(planned, airport, scheduled)}→{fmt_ru_time(scheduled)} · {title}"
-            if expected != scheduled or current != planned:
-                line += f"  ⚠️ <b>{_origin_clock(current, airport, expected)}→{_time(expected, scheduled)}</b>"
-                if minutes > 0:
-                    line += f" (+{human_minutes(minutes)})"
-            lines.append(line)
-            continue
+            clock, _, local = _origin_clock(planned, airport, scheduled).partition(" (")
+            planned_time = f"{clock}→{planned_time}"
+            if local:
+                details.append(local.rstrip(")"))
+            updated_time = f"{_origin_clock(current, airport, expected)}→{updated_time}"
+            changed = changed or planned != current
 
-        title = "%s → %s" % (parts["number"], parts["target"]) if include_flight_number and parts["number"] else parts["target"]
-        if minutes > 0:
-            mark = "  ⚠️ <b>%s</b> (+%s)" % (
-                _time(expected, scheduled), human_minutes(minutes))
-        else:
-            mark = ""
-        lines.append("%s · %s%s" % (fmt_ru_time(scheduled), title, mark))
-
+        lines.append(f"{planned_time:<{width}}  {city}")
+        if details:
+            lines.append("  " + " · ".join(details))
+        if changed:
+            minutes = int((expected - scheduled).total_seconds() // 60)
+            delay = f" (+{human_minutes(minutes)})" if minutes > 0 else ""
+            lines.append(f"  ⚠️ {updated_time}{delay}")
+    lines[-1] += "</pre>"
     return "\n".join(lines)
 
 
