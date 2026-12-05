@@ -3,6 +3,8 @@
 import json
 import os
 
+from .airport import AIRPORT
+
 DEFAULTS = {
     # Telegram
     "telegram_token": "",
@@ -75,6 +77,9 @@ def load(path=None):
         raw = os.environ.get(ENV_PREFIX + key.upper())
         if raw is not None:
             values[key] = _coerce(default, raw)
+
+    if AIRPORT.iata == "GSV":
+        values["telegram_token"] = os.environ.get("GAGARIN_TELEGRAM_TOKEN", "")
 
     if type(values["admin_user_id"]) is not int or values["admin_user_id"] < 0:
         raise ValueError("admin_user_id должен быть целым неотрицательным числом")

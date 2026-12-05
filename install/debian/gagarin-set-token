@@ -1,0 +1,40 @@
+#!/usr/bin/python3
+"""Install the Telegram credential from an interactive terminal."""
+import getpass
+import json
+import os
+import re
+import subprocess
+import tempfile
+import sys
+from pathlib import Path
+
+sys.path.insert(0, "/opt/strigino-races")
+from strigino.telegram import TelegramClient, TelegramError
+
+if not os.isatty(0):
+    raise SystemExit("Для ввода нужен терминал (ssh -t).")
+
+token = getpass.getpass("GAGARIN_TELEGRAM_TOKEN: ").strip()
+if not re.fullmatch(r"[1-9][0-9]*:[A-Za-z0-9_-]+", token):
+    raise SystemExit("Проверьте формат токена от BotFather.")
+
+old_config = Path("/etc/strigino-races/config.json")
+if old_config.exists():
+    old_token = json.loads(old_config.read_text()).get("telegram_token", "")
+    if old_token.partition(":")[0] == token.partition(":")[0]:
+        raise SystemExit("Это бот Стригино. Введите токен отдельного бота.")
+
+try:
+    bot = TelegramClient(token).get_me()
+except TelegramError:
+    raise SystemExit("Telegram не подтвердил токен. Проверьте токен и соединение.") from None
+
+target = Path("/etc/gagarin-races/token.env")
+with tempfile.NamedTemporaryFile(mode="w", dir=target.parent, delete=False) as tmp:
+    tmp.write("GAGARIN_TELEGRAM_TOKEN=" + token + "\n")
+os.replace(tmp.name, target)
+subprocess.run(["systemctl", "enable", "gagarin-races"], check=True)
+subprocess.run(["systemctl", "restart", "gagarin-races"], check=True)
+subprocess.run(["systemctl", "is-active", "gagarin-races"], check=True)
+print("Бот запущен: @" + bot["username"])

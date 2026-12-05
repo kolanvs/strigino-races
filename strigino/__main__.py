@@ -6,6 +6,7 @@ import sys
 
 from . import __version__, config as config_module, notify
 from .app import Application, setup_logging
+from .airport import AIRPORT
 from .board import fetch_board
 from .db import Database
 from .monitor import Monitor
@@ -100,7 +101,7 @@ def cmd_test_telegram(args):
         return 0
     for chat_id in chats:
         try:
-            client.send_message(chat_id, "Проверка связи: мониторинг табло Стригино работает.")
+            client.send_message(chat_id, f"Проверка связи: мониторинг табло {AIRPORT.name} работает.")
             print("Отправлено в чат %s" % chat_id)
         except TelegramError as exc:
             print("Чат %s: %s" % (chat_id, exc), file=sys.stderr)
@@ -110,7 +111,7 @@ def cmd_test_telegram(args):
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="strigino",
-        description="Мониторинг задержек вылетов аэропорта Стригино (GOJ).")
+        description=f"Мониторинг задержек вылетов аэропорта {AIRPORT.name} ({AIRPORT.iata}).")
     parser.add_argument("--config", default=DEFAULT_CONFIG,
                         help="путь к config.json (по умолчанию %(default)s)")
     parser.add_argument("--version", action="version", version=__version__)

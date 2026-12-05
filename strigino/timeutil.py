@@ -1,13 +1,8 @@
-"""Работа со временем.
-
-Табло аэропорта отдаёт время в местной зоне Нижнего Новгорода — это MSK
-(UTC+3, без перехода на летнее время). Смещение фиксированное, поэтому
-tzdata (которой на OpenWrt может не быть) не требуется.
-
-Внутри всё хранится в UTC (ISO 8601), наружу выводится в MSK.
-"""
+"""Хранение в UTC, разбор и отображение в часовом поясе аэропорта."""
 
 from datetime import datetime, timedelta, timezone
+
+from .airport import AIRPORT
 
 MSK = timezone(timedelta(hours=3), "MSK")
 
@@ -22,12 +17,12 @@ def now_utc() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def now_msk() -> datetime:
-    return datetime.now(MSK)
+def now_local() -> datetime:
+    return datetime.now(AIRPORT.timezone)
 
 
-def to_msk(dt: datetime) -> datetime:
-    return dt.astimezone(MSK)
+def to_local(dt: datetime) -> datetime:
+    return dt.astimezone(AIRPORT.timezone)
 
 
 def iso(dt: datetime) -> str:
@@ -42,7 +37,7 @@ def parse_iso(value):
 
 
 def parse_board_datetime(day_month: str, hhmm: str, reference: datetime = None) -> datetime:
-    """Собрать дату из табло: "08.09" + "00:30" -> datetime в MSK.
+    """Собрать дату из табло: "08.09" + "00:30" -> местное время.
 
     Год на табло не указан, поэтому берётся ближайший к `reference`:
     это корректно отрабатывает переход через Новый год в обе стороны.
@@ -58,11 +53,11 @@ def parse_board_datetime(day_month: str, hhmm: str, reference: datetime = None) 
     except (ValueError, TypeError):
         return None
 
-    ref = reference or now_msk()
+    ref = reference or now_local()
     best = None
     for year in (ref.year - 1, ref.year, ref.year + 1):
         try:
-            candidate = datetime(year, month, day, hour, minute, tzinfo=MSK)
+            candidate = datetime(year, month, day, hour, minute, tzinfo=AIRPORT.timezone)
         except ValueError:
             continue  # 29 февраля в невисокосном году
         if best is None or abs(candidate - ref) < abs(best - ref):
@@ -74,18 +69,18 @@ def fmt_ru(dt: datetime) -> str:
     """"9 сентября 20:50" — формат из ТЗ."""
     if dt is None:
         return "—"
-    dt = to_msk(dt)
+    dt = to_local(dt)
     return f"{dt.day} {MONTHS_RU[dt.month]} {dt:%H:%M}"
 
 
 def fmt_ru_time(dt: datetime) -> str:
     """"00:10" — только время, для фразы "10 сентября в 00:10"."""
-    return f"{to_msk(dt):%H:%M}"
+    return f"{to_local(dt):%H:%M}"
 
 
 def fmt_ru_date(dt: datetime) -> str:
     """"10 сентября" — только дата."""
-    dt = to_msk(dt)
+    dt = to_local(dt)
     return f"{dt.day} {MONTHS_RU[dt.month]}"
 
 

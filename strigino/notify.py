@@ -13,50 +13,68 @@
 
 from html import escape
 from datetime import timedelta
+from contextlib import closing
+from functools import lru_cache
+from pathlib import Path
+import sqlite3
 
 try:
     from zoneinfo import ZoneInfo
 except ImportError:  # Python 3.7–3.8
     ZoneInfo = None
 
+from .airport import AIRPORT
 from .board import ORIGIN_IATA, ORIGIN_NAME
 from .timeutil import (fmt_ru, fmt_ru_date, fmt_ru_time, human_minutes,
-                       parse_iso, to_msk)
+                       parse_iso, to_local)
 
 
 # Разница с Москвой для аэропортов без сезонного перевода часов.
-MSK_DIFFERENCE = dict.fromkeys("AER AYT DME IST KZN LED MRV OGZ SVO VKO ZIA".split(), 0)
+MSK_DIFFERENCE = dict.fromkeys("GOJ AER AYT DME IST KZN LED MRV OGZ SVO VKO ZIA".split(), 0)
 MSK_DIFFERENCE.update(EGO=0, KGD=-1, GSV=1, KUF=1, EVN=1, DXB=1,
-                      REN=2, SVX=2, CEK=2, UFA=2, TAS=2, OVB=4, RGK=4)
-SEASONAL_ZONES = {"BEG": "Europe/Belgrade", "HRG": "Africa/Cairo", "SSH": "Africa/Cairo"}
+                      REN=2, SVX=2, SGC=2, CEK=2, UFA=2, TAS=2, OVB=4, RGK=4)
+
+
+@lru_cache(maxsize=1024)
+def _airport_zone(code):
+    uri = Path(__file__).with_name("airports.sqlite3").resolve().as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as db:
+        zones = db.execute(
+            "SELECT DISTINCT timezone FROM airports WHERE iata = ? AND iata <> ''",
+            (code,),
+        ).fetchall()
+    if len(zones) == 1 and zones[0][0] and ZoneInfo:
+        try:
+            return ZoneInfo(zones[0][0])
+        except KeyError:
+            pass
+    return None
 
 
 def _origin_clock(clock, airport, arrival):
     if clock == "—":
         return clock
     difference = MSK_DIFFERENCE.get(airport)
-    if difference is None and airport in SEASONAL_ZONES and ZoneInfo:
-        try:
-            local = arrival.astimezone(ZoneInfo(SEASONAL_ZONES[airport]))
-        except KeyError:
-            pass
-        else:
-            hour, minute = map(int, clock.split(":"))
-            departure = local.replace(hour=hour, minute=minute)
-            if departure > local:
-                departure -= timedelta(days=1)
-            difference = departure.utcoffset().total_seconds() / 3600 - 3
+    zone = _airport_zone(airport)
+    if zone:
+        local = arrival.astimezone(zone)
+        hour, minute = map(int, clock.split(":"))
+        departure = local.replace(hour=hour, minute=minute)
+        if departure > local:
+            departure -= timedelta(days=1)
+        difference = departure.utcoffset().total_seconds() / 3600 - 3
     if difference is None:
         return f"{clock} мест."
+    difference -= AIRPORT.utc_hours - 3
     if not difference:
         return clock
     hour, minute = map(int, clock.split(":"))
-    moscow = arrival.replace(hour=hour, minute=minute) - timedelta(hours=difference)
-    return f"{moscow:%H:%M} ({clock} мест.)"
+    board_clock = arrival.replace(hour=hour, minute=minute) - timedelta(hours=difference)
+    return f"{board_clock:%H:%M} ({clock} мест.)"
 
 
 def _same_day(first, second):
-    return first and second and to_msk(first).date() == to_msk(second).date()
+    return first and second and to_local(first).date() == to_local(second).date()
 
 
 def _time(moment, reference=None):
@@ -205,7 +223,7 @@ def flights_message(rows, include_flight_number=True, arrivals=False):
     for row in rows:
         scheduled = parse_iso(row["scheduled_utc"])
         expected = parse_iso(row["expected_utc"])
-        day = to_msk(scheduled).date()
+        day = to_local(scheduled).date()
 
         if day != current_day:
             current_day = day
@@ -244,7 +262,7 @@ def flights_message(rows, include_flight_number=True, arrivals=False):
 def status_message(interval_minutes, threshold, stats, last_poll, last_error=None):
     """Ответ на /status."""
     lines = [
-        "\U0001f4ca <b>Мониторинг табло Стригино</b>",
+        f"\U0001f4ca <b>Мониторинг табло {AIRPORT.name}</b>",
         "",
         "Период опроса: <b>%d мин</b>" % interval_minutes,
         "Порог задержки: <b>%d мин</b>" % threshold,
@@ -262,7 +280,7 @@ def status_message(interval_minutes, threshold, stats, last_poll, last_error=Non
 
 
 HELP_TEXT = (
-    "✈️ <b>Задержки вылетов из Стригино</b>\n"
+    f"✈️ <b>Задержки вылетов · {AIRPORT.name}</b>\n"
     "\n"
     "Слежу за онлайн-табло аэропорта и сообщаю, когда рейс задерживают "
     "или когда задержанный рейс наконец вылетает.\n"

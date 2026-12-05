@@ -30,16 +30,17 @@ import zlib
 from dataclasses import dataclass
 from datetime import datetime
 
+from .airport import AIRPORT
 from .timeutil import parse_board_datetime
 
-BASE_URL = "https://ar-goj.ru/board/"
+BASE_URL = AIRPORT.site + "/board/"
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
 )
 
-ORIGIN_NAME = "Нижний Новгород"
-ORIGIN_IATA = "GOJ"
+ORIGIN_NAME = AIRPORT.city
+ORIGIN_IATA = AIRPORT.iata
 
 _ROW_RE = re.compile(
     r'<a\s+href="(?P<href>/board/(?P<kind>dep|arr)-(?P<code>[a-z0-9]+)-(?P<uid>\d+)/[^"]*)"'
@@ -280,7 +281,7 @@ def fetch_board(timeout=30, retries=3, include_tomorrow=True, user_agent=USER_AG
         if row.kind != "arr" or row.is_cancelled:
             continue
         try:
-            detail = fetch("https://ar-goj.ru" + row.href, timeout=timeout,
+            detail = fetch(AIRPORT.site + row.href, timeout=timeout,
                            retries=1, user_agent=user_agent)
             row.origin_planned, row.origin_time, row.origin_delay = parse_origin_times(detail)
         except BoardError:
