@@ -12,10 +12,47 @@
 """
 
 from html import escape
+from datetime import timedelta
+
+try:
+    from zoneinfo import ZoneInfo
+except ImportError:  # Python 3.7–3.8
+    ZoneInfo = None
 
 from .board import ORIGIN_IATA, ORIGIN_NAME
 from .timeutil import (fmt_ru, fmt_ru_date, fmt_ru_time, human_minutes,
                        parse_iso, to_msk)
+
+
+# Разница с Москвой для аэропортов без сезонного перевода часов.
+MSK_DIFFERENCE = dict.fromkeys("AER AYT DME IST KZN LED MRV OGZ SVO VKO ZIA".split(), 0)
+MSK_DIFFERENCE.update(EGO=0, KGD=-1, GSV=1, KUF=1, EVN=1, DXB=1,
+                      REN=2, SVX=2, CEK=2, UFA=2, TAS=2, OVB=4, RGK=4)
+SEASONAL_ZONES = {"BEG": "Europe/Belgrade", "HRG": "Africa/Cairo", "SSH": "Africa/Cairo"}
+
+
+def _origin_clock(clock, airport, arrival):
+    if clock == "—":
+        return clock
+    difference = MSK_DIFFERENCE.get(airport)
+    if difference is None and airport in SEASONAL_ZONES and ZoneInfo:
+        try:
+            local = arrival.astimezone(ZoneInfo(SEASONAL_ZONES[airport]))
+        except KeyError:
+            pass
+        else:
+            hour, minute = map(int, clock.split(":"))
+            departure = local.replace(hour=hour, minute=minute)
+            if departure > local:
+                departure -= timedelta(days=1)
+            difference = departure.utcoffset().total_seconds() / 3600 - 3
+    if difference is None:
+        return f"{clock} мест."
+    if not difference:
+        return clock
+    hour, minute = map(int, clock.split(":"))
+    moscow = arrival.replace(hour=hour, minute=minute) - timedelta(hours=difference)
+    return f"{moscow:%H:%M} ({clock} мест.)"
 
 
 def _same_day(first, second):
@@ -184,9 +221,10 @@ def flights_message(rows, include_flight_number=True, arrivals=False):
             title = parts["origin"]
             if include_flight_number and parts["number"]:
                 title = f'{parts["number"]} ← {title}'
-            line = f"{planned}→{fmt_ru_time(scheduled)} · {title}"
+            airport = row["dest_iata"]
+            line = f"{_origin_clock(planned, airport, scheduled)}→{fmt_ru_time(scheduled)} · {title}"
             if expected != scheduled or current != planned:
-                line += f"  ⚠️ <b>{current}→{_time(expected, scheduled)}</b>"
+                line += f"  ⚠️ <b>{_origin_clock(current, airport, expected)}→{_time(expected, scheduled)}</b>"
                 if minutes > 0:
                     line += f" (+{human_minutes(minutes)})"
             lines.append(line)
