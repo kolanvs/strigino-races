@@ -163,8 +163,6 @@ def flights_message(rows, include_flight_number=True, arrivals=False):
         return heading + "\n\nНа табло нет предстоящих рейсов."
 
     lines = [heading]
-    if arrivals:
-        lines.append('Вылет — местное время, прилёт — московское.')
     current_day = None
 
     for row in rows:
@@ -178,28 +176,29 @@ def flights_message(rows, include_flight_number=True, arrivals=False):
             lines.append("<b>%s</b>" % fmt_ru_date(scheduled))
 
         parts = _parts(row)
-        # Пункт отправления в списке не печатается: он у всех строк один
-        # и тот же, а место на экране телефона не бесконечное.
-        title = "%s → %s" % (parts["number"], parts["target"]) \
-            if (include_flight_number and parts["number"]) else parts["target"]
-
-        if arrivals:
-            title = (parts["number"] + " · " if include_flight_number else "") + parts["origin"]
-
         minutes = int((expected - scheduled).total_seconds() // 60)
+        if arrivals:
+            origin = row["origin_time"] or ""
+            current = origin.split()[0] if origin else "—"
+            planned = row["origin_planned"] or (current if "(по расписанию)" in origin else "—")
+            title = parts["origin"]
+            if include_flight_number and parts["number"]:
+                title = f'{parts["number"]} ← {title}'
+            line = f"{planned}→{fmt_ru_time(scheduled)} · {title}"
+            if expected != scheduled or current != planned:
+                line += f"  ⚠️ <b>{current}→{_time(expected, scheduled)}</b>"
+                if minutes > 0:
+                    line += f" (+{human_minutes(minutes)})"
+            lines.append(line)
+            continue
+
+        title = "%s → %s" % (parts["number"], parts["target"]) if include_flight_number and parts["number"] else parts["target"]
         if minutes > 0:
             mark = "  ⚠️ <b>%s</b> (+%s)" % (
                 _time(expected, scheduled), human_minutes(minutes))
         else:
             mark = ""
-        if arrivals:
-            lines.append(f"<b>{title}</b>")
-            departure = escape(row["origin_time"] or "нет данных")
-            lines.append(f"Вылет: {departure} · Прилёт: {fmt_ru_time(scheduled)}" +
-                         (f" по плану, ожидается <b>{_time(expected, scheduled)}</b> (+{human_minutes(minutes)})"
-                          if minutes > 0 else " по плану"))
-        else:
-            lines.append("%s · %s%s" % (fmt_ru_time(scheduled), title, mark))
+        lines.append("%s · %s%s" % (fmt_ru_time(scheduled), title, mark))
 
     return "\n".join(lines)
 

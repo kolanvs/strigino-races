@@ -117,6 +117,8 @@ class Database:
         self.conn.executescript(SCHEMA)
         with self.conn:
             self.conn.execute("BEGIN IMMEDIATE")
+            if "origin_planned" not in {r["name"] for r in self.conn.execute("PRAGMA table_info(flights)")}:
+                self.conn.execute("ALTER TABLE flights ADD COLUMN origin_planned TEXT")
             if "origin_time" not in {r["name"] for r in self.conn.execute("PRAGMA table_info(flights)")}:
                 self.conn.execute("ALTER TABLE flights ADD COLUMN origin_time TEXT")
             columns = self.conn.execute("PRAGMA table_info(chats)")
@@ -262,8 +264,8 @@ class Database:
                  iso(row.expected), row.status, row.note, row.href,
                  departed, cancelled, now, now))
             if row.origin_time is not None:
-                self.conn.execute("UPDATE flights SET origin_time=? WHERE leg_key=? AND origin_time IS NOT ?",
-                                  (row.origin_time, row.leg_key, row.origin_time))
+                self.conn.execute("UPDATE flights SET origin_time=?, origin_planned=? WHERE leg_key=?",
+                                  (row.origin_time, row.origin_planned, row.leg_key))
 
 
     def mark_departure_notified(self, leg_key):
