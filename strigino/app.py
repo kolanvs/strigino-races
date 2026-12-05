@@ -86,7 +86,6 @@ class Application:
                 self.monitor.poll()
                 self.flush_queue()
                 self.monitor.cleanup_if_due()
-                self.monitor.poll_outbound()
             except Exception:
                 log.exception("сбой в цикле опроса")
 

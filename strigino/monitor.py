@@ -11,7 +11,6 @@ import logging
 from datetime import timedelta
 
 from . import notify
-from .tracking import outbound_status
 from .board import BoardError, fetch_departures
 from .timeutil import iso, now_utc, parse_iso
 
@@ -96,12 +95,6 @@ class Monitor:
         self.last_error = None
         log.info("опрос: %s", result)
         return result
-
-    def poll_outbound(self):
-        for row in self.db.outbound_to_check(now_utc()):
-            checked = now_utc()
-            state, landed = outbound_status(row, checked)
-            self.db.record_tracking(row["leg_key"], checked, state, landed)
 
     def _expire_stale_flights(self):
         removed = self.db.delete_stale_flights(now_utc() - STALE_FLIGHT_AGE)

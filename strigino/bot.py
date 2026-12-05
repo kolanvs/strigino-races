@@ -180,7 +180,7 @@ class BotHandler:
             self.db.add_chat(chat_id, title)
             rows = self.db.active_flights()
             return chat_id, notify.flights_message(
-                rows[:20], self.config.include_flight_number, self.db.tracked_outbound())
+                rows[:20], self.config.include_flight_number)
 
         if admin and command == "/threshold":
             return chat_id, self._set_threshold(text)

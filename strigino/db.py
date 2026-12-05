@@ -44,11 +44,6 @@ CREATE TABLE IF NOT EXISTS flights (
 
 CREATE INDEX IF NOT EXISTS idx_flights_scheduled ON flights(scheduled_utc);
 
-CREATE TABLE IF NOT EXISTS outbound_tracking (
-    leg_key TEXT PRIMARY KEY REFERENCES flights(leg_key) ON DELETE CASCADE,
-    checked TEXT NOT NULL, state TEXT, landed TEXT
-);
-
 CREATE TABLE IF NOT EXISTS delays (
     id                    INTEGER PRIMARY KEY AUTOINCREMENT,
     leg_key               TEXT NOT NULL REFERENCES flights(leg_key) ON DELETE CASCADE,
@@ -264,29 +259,6 @@ class Database:
         with self.lock:
             self.conn.execute(
                 "UPDATE flights SET departed_notified = 1 WHERE leg_key = ?", (leg_key,))
-
-    def outbound_to_check(self, now):
-        return self.conn.execute(
-            "SELECT f.* FROM flights f LEFT JOIN outbound_tracking t USING(leg_key) "
-            "WHERE kind='dep' AND departed=1 AND cancelled=0 AND expected_utc BETWEEN ? AND ? "
-            "AND landed IS NULL AND (checked IS NULL OR checked <= ?) "
-            "ORDER BY checked ASC, expected_utc DESC LIMIT 20",
-            (iso(now - timedelta(days=1)), iso(now), iso(now - timedelta(minutes=5)))).fetchall()
-
-    def record_tracking(self, key, now, state, landed):
-        with self.lock:
-            self.conn.execute("INSERT OR REPLACE INTO outbound_tracking VALUES(?,?,?,?)",
-                              (key, iso(now), state, iso(landed) if landed else None))
-
-    def tracked_outbound(self):
-        now = now_utc()
-        return self.conn.execute(
-            "SELECT f.*, t.state, t.landed FROM flights f JOIN outbound_tracking t USING(leg_key) "
-            "WHERE departed=1 AND cancelled=0 AND ((landed BETWEEN ? AND ?) "
-            "OR (state='Летит' AND checked >= ? AND (dest_iata IS NOT 'SVX' OR expected_utc > ?))) "
-            "ORDER BY expected_utc DESC",
-            (iso(now - timedelta(hours=2)), iso(now), iso(now - timedelta(hours=1)),
-             iso(now - timedelta(hours=3)))).fetchall()
 
     def active_flights(self):
         """Рейсы, которые ещё не улетели и не отменены."""
